@@ -38,6 +38,7 @@ from state.settings import Settings, load_settings, save_settings
 from views import theme
 from views.chat_attachments import ChatAttachmentsMixin
 from views.chat_bills import ChatBillsMixin
+from views.chat_book import ChatBookMixin
 from views.chat_export import ChatExportMixin
 from views.chat_message import ChatMessage
 from views.chat_modes import ChatModesMixin
@@ -119,6 +120,7 @@ HISTORY_RETRY_TEXT = "Опитай отново"
 class ChatView(
     ChatAttachmentsMixin,
     ChatBillsMixin,
+    ChatBookMixin,
     ChatModesMixin,
     ChatTaskMixin,
     ChatExportMixin,
@@ -341,6 +343,8 @@ class ChatView(
         self.chat_mode: str | None = None
         self.mode_menu = self._build_mode_menu()
         self.mode_chip = self._build_mode_chip()
+        # The book the conversation is pinned to, with a cross to unpin it (views.chat_book).
+        self.book_row = self._build_book_row()
         # The task the server walks in the open conversation (views.chat_task).
         self._task_watch: asyncio.Future | None = None
         self.task_bar = self._build_task_bar()
@@ -392,6 +396,7 @@ class ChatView(
                 self.messages_area,
                 self.emoji_picker,
                 self.attachments_row,
+                self.book_row,
                 self.task_bar,
                 self.mode_chip,
                 input_row,
@@ -424,6 +429,8 @@ class ChatView(
             self.clear_mode()
         if getattr(self, "task_bar", None) is not None:
             self._stop_task_watch()
+        if getattr(self, "book_row", None) is not None:
+            self._forget_book()
         self._render_attachments()
         safe_update(self)
 
@@ -554,6 +561,7 @@ class ChatView(
             # The files first, the history last: the history is what the view waits for.
             self._start_task_watch()
             self._attachments_task = self.page_ref.run_task(self.load_attachments)
+            self._refresh_book()
             self._load_task = self.page_ref.run_task(self.load_history)
         self._notify_session_changed(session_id)
 
@@ -840,6 +848,7 @@ class ChatView(
             # The files first, the history last: the history is what the view waits for.
             self._start_task_watch()
             self._attachments_task = self.page_ref.run_task(self.load_attachments)
+            self._refresh_book()
             self._load_task = self.page_ref.run_task(self.load_history)
 
     def will_unmount(self):

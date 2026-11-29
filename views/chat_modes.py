@@ -15,6 +15,7 @@ from __future__ import annotations
 import flet as ft
 
 from views import theme
+from views.chat_book import PIN_BOOK_LABEL
 from views.ui_utils import safe_update
 
 # (mode of the request, label, icon, the hint of the input while it is chosen)
@@ -64,7 +65,7 @@ class ChatModesMixin:
     """The menu of the modes of ``ChatView`` and the chip of the chosen one."""
 
     def _build_mode_menu(self) -> ft.PopupMenuButton:
-        """The menu: the paperclip first, then the modes."""
+        """The menu: the paperclip first, then the modes, last the book of the conversation."""
         items = [
             ft.PopupMenuItem(
                 content="Прикачи файл",
@@ -85,6 +86,14 @@ class ChatModesMixin:
                     on_click=lambda e, key=key: self.choose_mode(key),
                 )
             )
+        # Not a mode of one message: the book stays pinned until unpinned (views.chat_book).
+        items.append(
+            ft.PopupMenuItem(
+                content=PIN_BOOK_LABEL,
+                icon=ft.Icons.PUSH_PIN,
+                on_click=self.on_pin_book_click,
+            )
+        )
         return ft.PopupMenuButton(
             icon=ft.Icons.ADD_CIRCLE_OUTLINE,
             tooltip="Прикачи файл или избери пътя на следващото съобщение",

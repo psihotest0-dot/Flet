@@ -319,6 +319,8 @@ class ChatPairedMixin:
         else:
             self._last_assistant_msg = None
             self._last_assistant_row = None
+        # "/pin" in Telegram pins the book of this very conversation (views.chat_book).
+        self._refresh_book()
 
     def _forget_tail(self, sent: str | None = None) -> None:
         """After a turn of the app: what the conversation ends with is not known any more.

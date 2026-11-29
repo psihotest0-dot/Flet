@@ -70,7 +70,8 @@ def test_the_menu_has_the_paperclip_first_and_then_the_modes(
     labels = [item.content for item in view.mode_menu.items]
     assert labels == ["Прикачи файл", "Сметка (PDF или снимка)"] + [
         label for _key, label, *_ in MODES
-    ]
+    ] + ["Закачи книга"]
+    assert view.mode_menu.items[-1].on_click == view.on_pin_book_click
     assert view.mode_menu.items[0].on_click == view.on_attach_click
     assert view.mode_menu.items[1].on_click == view.on_bill_click
     input_row = view.content.controls[-1]

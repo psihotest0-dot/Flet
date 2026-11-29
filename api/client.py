@@ -36,6 +36,8 @@ from api.models import (
     OracleDecisionPage,
     Proposal,
     Rule,
+    SessionBook,
+    SessionBookResponse,
     TaskPlan,
     TelegramSession,
     TelegramSessionList,
@@ -295,6 +297,41 @@ class APIClient:
         _raise_for_status(response)
         # Only the first 8 characters: the full id is the key to the conversation.
         logger.info("Session %s deleted.", session_id[:8])
+
+    @staticmethod
+    def _book_path(session_id: str) -> str:
+        return f"{SESSIONS_PATH}{quote(session_id, safe='')}/book"
+
+    async def get_session_book(self, session_id: str) -> SessionBook | None:
+        """The book the conversation is pinned to, or ``None``.
+
+        The words of the chat ("закачи книгата …", ``/pin`` in Telegram) change it too,
+        so the view reads it again after a turn.
+        """
+        response = await self._get(self._book_path(session_id))
+        return SessionBookResponse(**response.json()).book
+
+    async def pin_session_book(self, session_id: str, file_id: str) -> SessionBook:
+        """Pin a completed file of the library to the conversation, in the place of any other.
+
+        404 (:class:`APIError`) for a file that is gone or not processed yet.
+        """
+        response = await self.client.put(
+            self._book_path(session_id), json={"file_id": file_id}
+        )
+        _raise_for_status(response)
+        book = SessionBookResponse(**response.json()).book
+        if book is None:
+            raise APIError(response.status_code, "the backend pinned no book")
+        # The ids only: the name of a book is the name of the user's file.
+        logger.info("Book %s pinned to session %s.", file_id, session_id[:8])
+        return book
+
+    async def unpin_session_book(self, session_id: str) -> None:
+        """Unpin the book of the conversation; none pinned is not an error (204)."""
+        response = await self.client.delete(self._book_path(session_id))
+        _raise_for_status(response)
+        logger.info("The book of session %s unpinned.", session_id[:8])
 
     @retry(
         stop=stop_after_attempt(3),

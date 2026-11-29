@@ -56,6 +56,24 @@ class TelegramSessionList(BaseModel):
     sessions: list[TelegramSession] = []
 
 
+class SessionBook(BaseModel):
+    """The book a conversation is pinned to (``/chat/sessions/{id}/book``).
+
+    While it is pinned the backend searches only this file of the library, for every
+    question of the conversation.
+    """
+
+    file_id: str
+    file_name: str
+    pinned_at: datetime | None = None
+
+
+class SessionBookResponse(BaseModel):
+    """The answer of ``GET`` and ``PUT /chat/sessions/{id}/book``: ``None`` for no book."""
+
+    book: SessionBook | None = None
+
+
 class Memory(BaseModel):
     """Represents a piece of memory stored in the system."""
 

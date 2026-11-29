@@ -264,6 +264,8 @@ class ChatTurnsMixin:
                 self._reload_if_waiting()
                 # A "да" may have started a task of the server (views.chat_task).
                 self._start_task_watch()
+                # "Закачи книгата …" pins a book by words (views.chat_book).
+                self._refresh_book()
 
     async def regenerate_last(self, *_args):
         if self._is_streaming:
