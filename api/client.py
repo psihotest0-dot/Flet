@@ -59,6 +59,16 @@ logger = logging.getLogger(__name__)
 FILES_PATH = "/workspace/files/"
 SESSIONS_PATH = "/chat/sessions/"
 
+# The frames of a chat turn this client knows besides the text (``api.stream``), asked for
+# by /chat/stream and /chat/regenerate alike. A frame is asked for only once the client can
+# read it: an older reader would take ``event: replace`` for more text.
+STREAM_ASKS: dict[str, bool] = {
+    "queue_events": True,
+    "plan_events": True,
+    "status_events": True,
+    "replace_events": True,
+}
+
 
 def _loggable_path(path: str) -> str:
     """The path of a request as the log may hold it.
@@ -587,11 +597,7 @@ class APIClient:
 
         ``use_paid`` is the choice of the model, as for :meth:`stream_chat`.
         """
-        payload: dict[str, Any] = {
-            "session_id": session_id,
-            "queue_events": True,
-            "plan_events": True,
-        }
+        payload: dict[str, Any] = {"session_id": session_id, **STREAM_ASKS}
         if use_paid is not None:
             payload["use_paid"] = use_paid
         return self._stream_sse("/chat/regenerate", payload)
@@ -609,10 +615,13 @@ class APIClient:
         one, ``False`` - the local one only, ``None`` (left out of the request) - what
         the backend is set to do.
 
-        The request asks to be told when it has to wait for another reply in the same
-        conversation (the one shared with Telegram): ``queue_events``; and which of the
-        person's memories a planned answer used: ``plan_events``. A backend that does
-        not know a field ignores it and never sends the frame.
+        The request asks for the frames this client knows (``STREAM_ASKS``): to be told
+        when it has to wait for another reply in the same conversation (the one shared
+        with Telegram), ``queue_events``; which of the person's memories a planned answer
+        used, ``plan_events``; what the reply is doing while no text shows,
+        ``status_events``; and the stored answer after a turn that was asked again,
+        ``replace_events``. A backend that does not know a field ignores it and never
+        sends the frame.
 
         ``mode`` is the button of the message (``views.chat_modes``): the road the turn
         must take - ``analyze``, ``books``, ``web``, ``library``, ``files``, ``memory``,
@@ -621,8 +630,7 @@ class APIClient:
         payload: dict[str, Any] = {
             "session_id": session_id,
             "content": content,
-            "queue_events": True,
-            "plan_events": True,
+            **STREAM_ASKS,
         }
         if use_paid is not None:
             payload["use_paid"] = use_paid

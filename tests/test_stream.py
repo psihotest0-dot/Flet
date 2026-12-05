@@ -9,7 +9,9 @@ from api.stream import (
     ModelUsed,
     Proposals,
     Queued,
+    Replace,
     Sources,
+    Status,
     TextChunk,
     Working,
     parse_frame,
@@ -154,3 +156,39 @@ def test_the_waiting_frame_is_queued_whatever_its_data_is():
 def test_data_without_the_event_name_is_not_the_waiting_frame():
     assert parse_frame(None, "{}") == [Working()]
     assert parse_frame("message", "{}") == [Working()]
+
+
+def test_a_status_frame_says_what_the_reply_is_doing():
+    data = '{"status": "Търся в книгите: „Марк Аврелий“…"}'
+
+    assert parse_frame("status", data) == [Status("Търся в книгите: „Марк Аврелий“…")]
+
+
+@pytest.mark.parametrize(
+    "data", ["not json", '{"status": ""}', '{"status": "   "}', '{"status": 3}', "[]"]
+)
+def test_a_status_this_client_cannot_read_still_says_the_backend_is_alive(data, caplog):
+    with caplog.at_level(logging.WARNING, logger="api.stream"):
+        assert parse_frame("status", data) == [Working()]
+
+    assert not caplog.records
+
+
+def test_a_replace_frame_is_the_stored_answer_not_more_text():
+    # An older reader would have added it to the answer: it has "content".
+    data = '{"content": "В книгите ти няма нищо за OCR.\\nВтори ред."}'
+
+    assert parse_frame("replace", data) == [
+        Replace("В книгите ти няма нищо за OCR.\nВтори ред.")
+    ]
+    assert parse_frame("replace", '{"content": ""}') == [Replace("")]
+
+
+@pytest.mark.parametrize("data", ["not json", '{"text": "x"}', '{"content": 1}', "[]"])
+def test_a_replace_frame_this_client_cannot_read_gives_nothing(data, caplog):
+    with caplog.at_level(logging.ERROR, logger="api.stream"):
+        assert parse_frame("replace", data) == []
+
+    # Only its size: the text of an answer never reaches the log.
+    assert caplog.records
+    assert data not in caplog.text

@@ -28,7 +28,9 @@ from api.stream import (
     Proposals,
     Queued,
     Remembered,
+    Replace,
     Sources,
+    Status,
     TextChunk,
     Working,
 )
@@ -66,6 +68,18 @@ def activity_label(silent_for: float) -> str:
     return f"{ACTIVITY_WORKING_TEXT} {seconds} s"
 
 
+def status_label(status: str, lasted: float) -> str:
+    """The text beside the wheel while the backend says what the reply is doing.
+
+    ``status`` is its words (``event: status``, "Търся в книгите…"), ``lasted`` how long
+    ago it said them: from ACTIVITY_SECONDS_FROM on, the seconds follow.
+    """
+    seconds = int(lasted)
+    if seconds < ACTIVITY_SECONDS_FROM:
+        return status
+    return f"{status} {seconds} s"
+
+
 class ChatTurnsMixin:
     """Sending, regenerating and stopping an answer of ``ChatView``."""
 
@@ -87,6 +101,17 @@ class ChatTurnsMixin:
         last_frame_time = last_visible_time = time.monotonic()
         # True from "queued" until the first frame that is not one: the request waits.
         queued = False
+        # What the backend last said the reply is doing (``event: status``), and when; the
+        # text of the answer takes its place, as on the backend.
+        status = ""
+        status_since = last_frame_time
+
+        def label(now_: float) -> str:
+            if queued:
+                return ACTIVITY_QUEUED_TEXT
+            if status:
+                return status_label(status, now_ - status_since)
+            return activity_label(now_ - last_frame_time)
 
         async def show_activity_after_delay():
             try:
@@ -96,11 +121,7 @@ class ChatTurnsMixin:
                     if stream_open and now_ - last_visible_time >= (
                         ACTIVITY_INDICATOR_DELAY
                     ):
-                        chat_message.show_activity_indicator(
-                            ACTIVITY_QUEUED_TEXT
-                            if queued
-                            else activity_label(now_ - last_frame_time)
-                        )
+                        chat_message.show_activity_indicator(label(now_))
             except asyncio.CancelledError:
                 pass
 
@@ -119,6 +140,7 @@ class ChatTurnsMixin:
 
         async def read_stream():
             nonlocal pending_text, last_frame_time, last_visible_time, queued
+            nonlocal status, status_since
             last_flush_time = time.monotonic()
             try:
                 async for event in stream_coro:
@@ -129,6 +151,12 @@ class ChatTurnsMixin:
                         chat_message.show_activity_indicator(ACTIVITY_QUEUED_TEXT)
                         continue
                     queued = False
+                    if isinstance(event, Status):
+                        # Said at once, and kept beside the wheel until text comes.
+                        status, status_since = event.text, last_frame_time
+                        last_visible_time = last_frame_time
+                        chat_message.show_activity_indicator(status)
+                        continue
                     if not isinstance(event, Working):
                         last_visible_time = last_frame_time
                         chat_message.hide_activity_indicator()
@@ -149,8 +177,16 @@ class ChatTurnsMixin:
                         case Remembered(items):
                             chat_message.set_remembered(items)
                             continue
+                        case Replace(text):
+                            # The answer as it is stored, in place of all the text of the
+                            # turn (the first answer of a turn asked again is not in it).
+                            pending_text = ""
+                            chat_message.replace_text(text)
+                            self._follow_stream()
+                            continue
                         case TextChunk(text):
                             pending_text += text
+                            status = ""
                         # Working: nothing to show, so the wheel stays; it only
                         # changes what it says (see activity_label).
 

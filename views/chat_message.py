@@ -358,6 +358,16 @@ class ChatMessage(ft.Column):
         self.md.value = self._shown(self.text_value)
         safe_update(self, self.md)
 
+    def replace_text(self, text: str) -> None:
+        """Show ``text`` in place of all that was streamed: the answer as it is stored.
+
+        A turn asked again streamed its first answer, a line under it and the second;
+        the history keeps only the second (``event: replace``).
+        """
+        self.text_value = text
+        self.md.value = self._shown(self.text_value)
+        safe_update(self, self.md)
+
     @staticmethod
     def _source_key(source) -> tuple:
         source = as_source(source)

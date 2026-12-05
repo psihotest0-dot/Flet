@@ -315,6 +315,8 @@ async def test_the_client_sends_the_choice_only_when_there_is_one():
         "content": "c",
         "queue_events": True,
         "plan_events": True,
+        "status_events": True,
+        "replace_events": True,
     }
     for args, expected in [
         ({}, base),
@@ -336,6 +338,8 @@ async def test_the_client_sends_the_choice_only_when_there_is_one():
         "session_id": "s",
         "queue_events": True,
         "plan_events": True,
+        "status_events": True,
+        "replace_events": True,
         "use_paid": False,
     }
 

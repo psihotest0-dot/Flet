@@ -11,6 +11,11 @@ into typed events, so that the chat never has to tell a dict from a string:
 * :class:`Queued` - the request waits for another reply in the same conversation;
 * :class:`Remembered` - the person's memories a planned answer used (only for a request
   that asked for them, ``plan_events``);
+* :class:`Status` - what the reply is doing while no text shows ("Търся в книгите…";
+  only for a request that asked for them, ``status_events``);
+* :class:`Replace` - the answer as it is stored, to show in place of all the text of the
+  turn: the turn was asked again after its first answer had streamed (only for a request
+  that asked for it, ``replace_events``; an older client would have added it as text);
 * :class:`Working` - a frame with nothing to show (the model's reasoning, which
   clients hide): the backend is alive, and that is all it says.
 
@@ -87,8 +92,30 @@ class Remembered:
     items: list[str]
 
 
+@dataclass(frozen=True)
+class Status:
+    """What the reply is doing now; the next text, or the next status, takes its place."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Replace:
+    """The answer as the history keeps it, to show in place of everything streamed."""
+
+    text: str
+
+
 StreamEvent = (
-    TextChunk | Sources | Proposals | ModelUsed | Working | Queued | Remembered
+    TextChunk
+    | Sources
+    | Proposals
+    | ModelUsed
+    | Working
+    | Queued
+    | Remembered
+    | Status
+    | Replace
 )
 
 
@@ -155,6 +182,33 @@ def _plan_frame(data: str) -> list[StreamEvent]:
     return [Remembered(remembered)] if remembered else []
 
 
+def _string_field(data: str, key: str) -> str | None:
+    """``data[key]`` of a JSON object frame when it is a string; ``None`` otherwise."""
+    try:
+        parsed = json.loads(data)
+    except json.JSONDecodeError:
+        return None
+    value = parsed.get(key) if isinstance(parsed, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def _status_frame(data: str) -> list[StreamEvent]:
+    # What the reply is doing; a frame this client cannot read is not worth a failure, but
+    # it still says the backend is alive.
+    text = (_string_field(data, "status") or "").strip()
+    return [Status(text)] if text else [Working()]
+
+
+def _replace_frame(data: str) -> list[StreamEvent]:
+    # The stored answer; an unreadable frame leaves on screen what was streamed (the
+    # history has the stored answer the next time it is read).
+    text = _string_field(data, "content")
+    if text is None:
+        logger.error("Could not read the replace frame (%d characters)", len(data))
+        return []
+    return [Replace(text)]
+
+
 def _proposals_frame(data: str) -> list[StreamEvent]:
     try:
         proposals = json.loads(data)
@@ -209,4 +263,8 @@ def parse_frame(event: str | None, data: str) -> list[StreamEvent]:
         return [Queued()]
     if event == "plan":
         return _plan_frame(data)
+    if event == "status":
+        return _status_frame(data)
+    if event == "replace":
+        return _replace_frame(data)
     return _data_frame(data)

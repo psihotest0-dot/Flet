@@ -34,6 +34,7 @@ from views.chat_turns import (
     ACTIVITY_THINKING_TEXT,
     ACTIVITY_WORKING_TEXT,
     activity_label,
+    status_label,
 )
 from views.files import (
     BULK_POLL_THRESHOLD,
@@ -451,6 +452,19 @@ def test_the_wheel_says_thinking_while_frames_come_and_how_long_it_is_silent_aft
     silent_for, expected
 ):
     assert activity_label(silent_for) == expected
+
+
+@pytest.mark.parametrize(
+    ("lasted", "expected"),
+    [
+        (0.0, "Чета част 3 от 8…"),
+        (4.9, "Чета част 3 от 8…"),
+        (5.0, "Чета част 3 от 8… 5 s"),
+        (61.7, "Чета част 3 от 8… 61 s"),
+    ],
+)
+def test_a_status_says_how_long_it_has_lasted_once_it_is_long(lasted, expected):
+    assert status_label("Чета част 3 от 8…", lasted) == expected
 
 
 async def run_stream_with_the_wheel_recorded(

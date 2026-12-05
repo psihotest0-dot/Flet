@@ -12,7 +12,7 @@ from helpers import mounted
 
 from api.errors import APIError
 from api.models import Message, TelegramSession
-from api.stream import Queued, Sources, TextChunk
+from api.stream import Queued, Replace, Sources, Status, TextChunk
 from state.chat_sessions import normalize_chat_sessions
 from state.settings import Settings, load_settings, save_settings
 from views.chat import ChatView
@@ -278,6 +278,70 @@ async def test_after_the_waiting_the_wheel_is_the_usual_one(
     assert shows[0] == ACTIVITY_QUEUED_TEXT
     assert any(label.startswith(ACTIVITY_WORKING_TEXT) for label in shows[1:]), shows
     assert ACTIVITY_QUEUED_TEXT not in shows[1:]
+
+
+# ======================================================= what the reply is doing (P101)
+SEARCHING = "Търся в книгите: „Дунав“…"
+
+
+@pytest.mark.asyncio
+async def test_a_status_is_said_at_once_and_stays_beside_the_wheel_until_the_text(
+    mock_page, api, monkeypatch
+):
+    view = make_view(mock_page, api)
+    done = []
+    at_once = []
+
+    async def stream(**_kwargs):
+        yield Sources([{"file_name": "book.pdf"}])
+        yield Status(SEARCHING)
+        at_once.extend(done)
+        # Longer than the delay plus a look of the wheel: it would say "Лили работи…"
+        # here if it did not keep the status.
+        await asyncio.sleep(0.9)
+        yield TextChunk("Дунав ")
+        await asyncio.sleep(0.9)  # the text took the place of the status
+        yield TextChunk("е граница.")
+
+    await run_with_the_wheel(view, mock_page, api, monkeypatch, stream, done)
+
+    assert at_once[-1] == ("show", SEARCHING), "said at once, not after the delay"
+    text_came = done.index(("hide", None), len(at_once))
+    during = [label for what, label in done[len(at_once) : text_came] if what == "show"]
+    assert set(during) <= {SEARCHING}, during
+    after = [label for what, label in done[text_came:] if what == "show"]
+    assert after, "the wheel came back in the silence after the text"
+    assert all(label.startswith(ACTIVITY_WORKING_TEXT) for label in after), after
+    assert view._last_assistant_msg.text_value == "Дунав е граница."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "flush_every",
+    [
+        pytest.param(10.0, id="all still waiting in the buffer"),
+        pytest.param(0.0, id="all already on the screen"),
+    ],
+)
+async def test_the_stored_answer_takes_the_place_of_all_that_was_streamed(
+    mock_page, api, monkeypatch, flush_every
+):
+    monkeypatch.setattr("views.chat_turns.STREAM_FLUSH_INTERVAL", flush_every)
+    view = make_view(mock_page, api)
+    done = []
+
+    async def stream(**_kwargs):
+        # A turn asked again: the false answer, the line under it, the second answer.
+        yield TextChunk("Търсих в библиотеката ти, но не откривам нищо.")
+        yield TextChunk("\n\n_(Не бях търсила — търся сега.)_\n\n")
+        yield TextChunk("В книгите ти няма нищо за OCR.")
+        yield Replace("В книгите ти няма нищо за OCR.")
+
+    await run_with_the_wheel(view, mock_page, api, monkeypatch, stream, done)
+
+    message = view._last_assistant_msg
+    assert message.text_value == "В книгите ти няма нищо за OCR."
+    assert message.md.value == "В книгите ти няма нищо за OCR."
 
 
 # ================================================================== deleting a chat

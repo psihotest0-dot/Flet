@@ -72,7 +72,9 @@ from api.stream import (
     Proposals,
     Queued,
     Remembered,
+    Replace,
     Sources,
+    Status,
     TextChunk,
     Working,
 )
@@ -270,11 +272,13 @@ async def test_the_frames_the_contract_describes_become_events():
     body = sse(
         ("queued", {}),
         ("sources", [source]),
+        ("status", {"status": "Търся в книгите: „Дунав“…"}),
         (None, {"reasoning_content": "мисля"}),
         (None, {"content": "Дунав "}),
         (None, {"content": "е граница."}),
         ("proposals", [proposal]),
         ("model", who),
+        ("replace", {"content": "Дунав е граница."}),
         ("plan", {"remembered": ["почива на дивана"]}),
         (None, "[DONE]"),
     )
@@ -291,11 +295,13 @@ async def test_the_frames_the_contract_describes_become_events():
     assert events == [
         Queued(),
         Sources([source]),
+        Status("Търся в книгите: „Дунав“…"),
         Working(),
         TextChunk("Дунав "),
         TextChunk("е граница."),
         Proposals([proposal]),
         ModelUsed(who),
+        Replace("Дунав е граница."),
         Remembered(["почива на дивана"]),
     ]
     assert Proposal(**proposal).id == proposal["id"]

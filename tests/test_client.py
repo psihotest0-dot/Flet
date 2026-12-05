@@ -961,10 +961,10 @@ async def test_a_chat_request_asks_to_be_told_that_it_waits(client):
     _ = [e async for e in client.stream_chat("session-123", "Hi")]
     _ = [e async for e in client.regenerate_chat("session-123")]
 
-    assert json.loads(stream.calls.last.request.content)["queue_events"] is True
-    assert json.loads(regenerate.calls.last.request.content)["queue_events"] is True
-    assert json.loads(stream.calls.last.request.content)["plan_events"] is True
-    assert json.loads(regenerate.calls.last.request.content)["plan_events"] is True
+    for route in (stream, regenerate):
+        sent = json.loads(route.calls.last.request.content)
+        for ask in ("queue_events", "plan_events", "status_events", "replace_events"):
+            assert sent[ask] is True, ask
 
 
 @respx.mock
@@ -1344,13 +1344,21 @@ def _sse_response(*frames: bytes) -> httpx.Response:
                 "content": "Hi",
                 "queue_events": True,
                 "plan_events": True,
+                "status_events": True,
+                "replace_events": True,
             },
         ),
         (
             "regenerate_chat",
             "/chat/regenerate",
             ("s1",),
-            {"session_id": "s1", "queue_events": True, "plan_events": True},
+            {
+                "session_id": "s1",
+                "queue_events": True,
+                "plan_events": True,
+                "status_events": True,
+                "replace_events": True,
+            },
         ),
     ],
 )
