@@ -13,7 +13,9 @@ from helpers import mounted, real_session
 from api.errors import APIError, FileTooLargeError, StreamError, without_quoted
 from views import theme
 from views.ui_utils import (
+    Choice,
     PollingTab,
+    choice_dialog,
     close_dialog,
     confirm_dialog,
     copy_text,
@@ -369,6 +371,48 @@ async def test_confirm_dialog_marks_only_a_destructive_answer_in_red(mock_page):
 @pytest.mark.asyncio
 async def test_confirm_dialog_without_a_page_is_a_no():
     assert await confirm_dialog(None, "Заглавие", "Въпрос?") is False
+
+
+# P107: "Изтриване на чата" asks "В архива" or "Изтрий завинаги".
+CHOICES = [
+    Choice("forever", "Изтрий завинаги", destructive=True),
+    Choice("keep", "Пази"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("button", "answer"),
+    [(0, None), (1, "forever"), (2, "keep")],
+    ids=["cancel", "first", "second"],
+)
+async def test_choice_dialog_answers_with_the_key_of_the_button(
+    mock_page, button, answer
+):
+    question = asyncio.ensure_future(
+        choice_dialog(mock_page, "Заглавие", "Въпрос?", CHOICES)
+    )
+    await asyncio.sleep(0)
+    dialog = mock_page.show_dialog.call_args.args[0]
+    assert dialog.open is True
+    assert dialog.modal is True
+    assert [action.content for action in dialog.actions] == [
+        "Отказ",
+        "Изтрий завинаги",
+        "Пази",
+    ]
+    assert dialog.actions[1].style.color == theme.PROBLEM
+    assert dialog.actions[2].style is None
+
+    dialog.actions[button].on_click(None)
+
+    assert await question == answer
+    assert dialog.open is False
+
+
+@pytest.mark.asyncio
+async def test_choice_dialog_without_a_page_is_no_answer():
+    assert await choice_dialog(None, "Заглавие", "Въпрос?", CHOICES) is None
 
 
 # ------------------------------------------------------- clipboard and links

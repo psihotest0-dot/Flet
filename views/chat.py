@@ -36,6 +36,7 @@ from state.chat_sessions import (
 )
 from state.settings import Settings, load_settings, save_settings
 from views import theme
+from views.chat_archive import DELETE_FOR_GOOD, TO_ARCHIVE, ChatArchiveMixin
 from views.chat_attachments import ChatAttachmentsMixin
 from views.chat_bills import ChatBillsMixin
 from views.chat_book import ChatBookMixin
@@ -56,8 +57,9 @@ from views.emoji_picker import EmojiPicker
 from views.shortcuts import NEW_CHAT, RENAME, STOP, shortcut_action
 from views.ui_utils import (
     SETTINGS_NOT_SAVED_TEXT,
+    Choice,
+    choice_dialog,
     close_dialog,
-    confirm_dialog,
     describe_error,
     is_mounted,
     is_unexpected,
@@ -118,6 +120,7 @@ HISTORY_RETRY_TEXT = "Опитай отново"
 
 
 class ChatView(
+    ChatArchiveMixin,
     ChatAttachmentsMixin,
     ChatBillsMixin,
     ChatBookMixin,
@@ -280,8 +283,14 @@ class ChatView(
 
         self.delete_chat_btn = ft.IconButton(
             icon=ft.Icons.DELETE_OUTLINE,
-            tooltip="Изтрий разговора (чатът остава, празен)",
+            tooltip="Изтрий разговора (в архива или завинаги; чатът остава, празен)",
             on_click=self.on_delete_chat_click,
+        )
+        # P107: the conversations "Изтрий" put in the archive (views.chat_archive).
+        self.archive_btn = ft.IconButton(
+            icon=ft.Icons.INVENTORY_2_OUTLINED,
+            tooltip="Архив на разговорите",
+            on_click=self.on_archive_click,
         )
 
         self.session_dropdown = ft.Dropdown(
@@ -316,7 +325,10 @@ class ChatView(
         self.top_row = ft.Row(
             controls=[
                 ft.Row([self.session_dropdown, self.more_btn], spacing=0),
-                ft.Row([self.delete_chat_btn, self.new_chat_btn], spacing=0),
+                ft.Row(
+                    [self.archive_btn, self.delete_chat_btn, self.new_chat_btn],
+                    spacing=0,
+                ),
             ],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         )
@@ -693,13 +705,15 @@ class ChatView(
             )
 
     async def on_delete_chat_click(self, e):
-        """Delete the open chat's conversation for good and stay in the chat, empty.
+        """Put the open chat's conversation in the archive, or delete it for good.
 
-        The conversation is deleted on the backend first (messages, summary,
-        attached files; the long-term memories stay). If that fails nothing
-        changes and the user can try again; asking twice is safe. Then the chat
-        keeps its name and its place in the list and continues as a new empty
-        session (see ``restart_chat_session``).
+        P107 (the owner, 2026-12-04): "Изтрий" keeps the conversation in the archive
+        (the button "Архив на разговорите"), where it can be read and deleted for good
+        later; "Изтрий завинаги" deletes it at once (messages, summary, attached
+        files). The long-term memories stay either way. The backend acts first; if
+        that fails nothing changes and the user can try again. Then the chat keeps
+        its name and its place in the list and continues as a new empty session
+        (see ``restart_chat_session``).
         """
         if self._is_streaming:
             show_snackbar(
@@ -717,29 +731,39 @@ class ChatView(
             "Този чат",
         )
         shared = is_paired_session(self.session_id)
-        confirmed = await confirm_dialog(
+        choice = await choice_dialog(
             self.page_ref,
             "Изтриване на чата",
-            f"Разговорът в „{name}“ ще бъде изтрит завинаги: съобщенията, "
-            "резюмето и прикачените файлове. Чатът остава в списъка, но празен. "
-            "Спомените на Лили за теб (дългосрочната памет) не се пипат."
+            f"„{name}“ ще започне празен, а разговорът отива в архива "
+            "(бутонът „Архив на разговорите“ горе): там можеш да го прочетеш или да го "
+            "изтриеш завинаги. „Изтрий завинаги“ го маха веднага — съобщенията, "
+            "резюмето и прикачените файлове. Спомените на Лили за теб "
+            "(дългосрочната памет) не се пипат и в двата случая."
             + (
-                " Това е общият разговор с Telegram: ще се изтрие и там — "
-                "в Telegram също ще започнеш празен разговор."
+                " Това е общият разговор с Telegram: и там ще започнеш празен разговор."
                 if shared
                 else ""
             ),
-            confirm_text="Изтрий",
+            [
+                Choice(DELETE_FOR_GOOD, "Изтрий завинаги", destructive=True),
+                Choice(TO_ARCHIVE, "В архива"),
+            ],
         )
-        if not confirmed:
+        if choice is None:
             return
 
         old_id = self.session_id
+        archived = False
         try:
-            await self.api_client.delete_session(old_id)
+            if choice == TO_ARCHIVE:
+                result = await self.api_client.archive_session(old_id, name)
+                archived = result.archived
+            else:
+                await self.api_client.delete_session(old_id)
         except Exception as ex:
             logger.error(
-                "Failed to delete chat %s on the backend: %s",
+                "Failed to %s chat %s on the backend: %s",
+                "archive" if choice == TO_ARCHIVE else "delete",
                 old_id[:8],
                 ex,
                 exc_info=is_unexpected(ex),
@@ -779,7 +803,9 @@ class ChatView(
         self._activate_session(new_id, reload_history=False)
         show_snackbar(
             self.page_ref,
-            "Разговорът е изтрит. Спомените са запазени.",
+            "Разговорът е в архива (бутонът „Архив на разговорите“ горе). Спомените са запазени."
+            if archived
+            else "Разговорът е изтрит. Спомените са запазени.",
             success=True,
         )
 

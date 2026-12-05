@@ -248,6 +248,32 @@ async def test_delete_session_sends_the_user_and_the_session(client):
 
 @respx.mock
 @pytest.mark.asyncio
+async def test_archive_session_sends_the_name_and_reads_the_archive_id(client, caplog):
+    session_id = "22222222-3333-4444-5555-666666666666"
+    route = respx.post(
+        f"http://localhost:8080/chat/sessions/{session_id}/archive"
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={"archived": True, "archive_id": "archived:x", "messages": 4},
+        )
+    )
+    caplog.set_level(logging.INFO, logger="api.client")
+
+    result = await client.archive_session(session_id, "Чат 3")
+
+    assert json.loads(route.calls.last.request.content) == {"name": "Чат 3"}
+    assert (result.archived, result.archive_id, result.messages) == (
+        True,
+        "archived:x",
+        4,
+    )
+    assert "Session 22222222 archived (4 messages)." in caplog.text
+    assert session_id not in caplog.text
+
+
+@respx.mock
+@pytest.mark.asyncio
 async def test_a_name_in_the_backends_refusal_stays_out_of_the_log(client, caplog):
     # A refused file write names the file of the user (AGENTS.md rule 7).
     reason = "Файлът „диагноза_Иван.md“ вече съществува. Отхвърли предложението."

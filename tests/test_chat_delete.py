@@ -8,10 +8,12 @@ import httpx
 import pytest
 
 from api.errors import APIError
+from api.models import ArchiveResult
 from api.stream import TextChunk
 from state.chat_sessions import restart_chat_session
 from state.settings import Settings, load_settings, save_settings
 from views.chat import ChatView
+from views.chat_archive import DELETE_FOR_GOOD, TO_ARCHIVE
 
 CHAT_1 = "11111111-1111-1111-1111-111111111111"
 CHAT_2 = "22222222-2222-2222-2222-222222222222"
@@ -41,7 +43,12 @@ def make_view(mock_page, mock_api_client, **kwargs) -> ChatView:
 
 
 def confirming(answer: bool):
-    return patch("views.chat.confirm_dialog", new=AsyncMock(return_value=answer))
+    """The answer "Изтрий завинаги" (True) or "Отказ" (False) to "Изтриване на чата"."""
+    return choosing(DELETE_FOR_GOOD if answer else None)
+
+
+def choosing(choice: str | None):
+    return patch("views.chat.choice_dialog", new=AsyncMock(return_value=choice))
 
 
 def dropdown_keys(view: ChatView) -> list[str]:
@@ -57,7 +64,7 @@ def test_chat_has_a_delete_button_next_to_new_chat(mock_page, mock_api_client):
     seed(CHAT_1)
     view = make_view(mock_page, mock_api_client)
     buttons = view.top_row.controls[-1].controls
-    assert buttons == [view.delete_chat_btn, view.new_chat_btn]
+    assert buttons == [view.archive_btn, view.delete_chat_btn, view.new_chat_btn]
 
 
 def test_delete_button_is_disabled_while_an_answer_streams(mock_page, mock_api_client):
@@ -258,6 +265,88 @@ async def test_a_failed_delete_on_the_backend_changes_nothing(
     assert dropdown_keys(view) == [CHAT_1, CHAT_2]
     assert len(view.chat_list.controls) == 1
     assert load_settings() == before
+
+
+# ------------------------------------------------------------- the archive (P107)
+@pytest.mark.asyncio
+async def test_to_the_archive_archives_the_conversation_with_the_name_of_the_chat(
+    mock_page, mock_api_client
+):
+    seed(CHAT_2)
+    view = make_view(mock_page, mock_api_client)
+    view.add_message("user", "здравей", notify=False)
+    mock_api_client.archive_session = AsyncMock(
+        return_value=ArchiveResult(archived=True, archive_id="archived:1", messages=2)
+    )
+
+    with choosing(TO_ARCHIVE), patch("views.chat.show_snackbar") as snackbar:
+        await view.on_delete_chat_click(None)
+
+    mock_api_client.archive_session.assert_awaited_once_with(CHAT_2, "Чат 2")
+    called = {name for name, _args, _kwargs in mock_api_client.method_calls}
+    assert called <= {"archive_session"}, "nothing is deleted"
+    # The chat goes on empty, as after a delete.
+    assert view.session_id not in (CHAT_1, CHAT_2)
+    assert dropdown_names(view) == ["Чат 1", "Чат 2"]
+    assert view.chat_list.controls == []
+    assert load_settings().session_id == view.session_id
+    assert "в архива" in snackbar.call_args.args[1]
+    assert snackbar.call_args.kwargs["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_an_empty_conversation_is_not_said_to_be_in_the_archive(
+    mock_page, mock_api_client
+):
+    seed(CHAT_1)
+    view = make_view(mock_page, mock_api_client)
+    mock_api_client.archive_session = AsyncMock(
+        return_value=ArchiveResult(archived=False, messages=0)
+    )
+
+    with choosing(TO_ARCHIVE), patch("views.chat.show_snackbar") as snackbar:
+        await view.on_delete_chat_click(None)
+
+    assert "в архива" not in snackbar.call_args.args[1]
+    assert view.session_id != CHAT_1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_archive_changes_nothing(mock_page, mock_api_client):
+    seed(CHAT_1)
+    before = load_settings()
+    view = make_view(mock_page, mock_api_client)
+    view.add_message("user", "здравей", notify=False)
+    mock_api_client.archive_session = AsyncMock(side_effect=APIError(500, "boom"))
+
+    with choosing(TO_ARCHIVE), patch("views.chat.show_snackbar") as snackbar:
+        await view.on_delete_chat_click(None)
+
+    assert "не беше изтрит" in snackbar.call_args.args[1]
+    assert view.session_id == CHAT_1
+    assert len(view.chat_list.controls) == 1
+    assert load_settings() == before
+    mock_api_client.delete_session.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_question_offers_the_archive_and_the_delete_for_good(
+    mock_page, mock_api_client
+):
+    seed(CHAT_1)
+    view = make_view(mock_page, mock_api_client)
+
+    with choosing(None) as dialog:
+        await view.on_delete_chat_click(None)
+
+    choices = dialog.await_args.args[3]
+    assert [(c.key, c.destructive) for c in choices] == [
+        (DELETE_FOR_GOOD, True),
+        (TO_ARCHIVE, False),
+    ]
+    assert "архива" in dialog.await_args.args[2]
+    mock_api_client.archive_session.assert_not_awaited()
+    mock_api_client.delete_session.assert_not_awaited()
 
 
 @pytest.mark.asyncio

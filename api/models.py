@@ -74,6 +74,39 @@ class SessionBookResponse(BaseModel):
     book: SessionBook | None = None
 
 
+class ArchiveResult(BaseModel):
+    """The answer of ``POST /chat/sessions/{id}/archive`` (P107).
+
+    ``archived`` is false for a conversation without messages: there was nothing to keep.
+    """
+
+    archived: bool
+    archive_id: str = ""
+    messages: int = 0
+
+
+class ArchivedConversation(BaseModel):
+    """One conversation of the archive (``GET /chat/archive``).
+
+    Its messages are read with ``get_messages(archive_id)``; ``delete_session(archive_id)``
+    deletes it for good.
+    """
+
+    archive_id: str
+    name: str = ""
+    original_session_id: str = ""
+    archived_at: datetime
+    last_message_at: datetime
+    messages: int = 0
+    first_message: str = ""
+
+
+class ArchiveList(BaseModel):
+    """The answer of ``GET /chat/archive``: newest first, possibly empty."""
+
+    conversations: list[ArchivedConversation] = []
+
+
 class Memory(BaseModel):
     """Represents a piece of memory stored in the system."""
 

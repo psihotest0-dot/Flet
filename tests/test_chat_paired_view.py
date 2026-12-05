@@ -16,6 +16,7 @@ from api.stream import Queued, Sources, TextChunk
 from state.chat_sessions import normalize_chat_sessions
 from state.settings import Settings, load_settings, save_settings
 from views.chat import ChatView
+from views.chat_archive import DELETE_FOR_GOOD
 from views.chat_message import ChatMessage
 from views.chat_paired import (
     EMPTY_TAIL,
@@ -281,7 +282,11 @@ async def test_after_the_waiting_the_wheel_is_the_usual_one(
 
 # ================================================================== deleting a chat
 def confirming(answer: bool):
-    return patch("views.chat.confirm_dialog", new=AsyncMock(return_value=answer))
+    """The answer "Изтрий завинаги" (True) or "Отказ" (False) to "Изтриване на чата"."""
+    return patch(
+        "views.chat.choice_dialog",
+        new=AsyncMock(return_value=DELETE_FOR_GOOD if answer else None),
+    )
 
 
 @pytest.mark.asyncio
@@ -300,7 +305,7 @@ async def test_deleting_the_telegram_chat_says_it_goes_in_telegram_and_keeps_its
         await view.on_delete_chat_click(None)
 
     # The name of the chat is also "Telegram": it is the sentence that must be there.
-    assert "ще се изтрие и там" in confirm.await_args.args[2]
+    assert "и там ще започнеш празен разговор" in confirm.await_args.args[2]
     api.delete_session.assert_awaited_once_with(TG)
     assert view.session_id == TG, "the id is the key to both channels"
     assert view.settings.session_id == TG

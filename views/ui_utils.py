@@ -6,6 +6,7 @@ import asyncio
 import logging
 import weakref
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import PurePath
 
 import flet as ft
@@ -260,6 +261,61 @@ async def confirm_dialog(
                 style=ft.ButtonStyle(color=theme.PROBLEM) if destructive else None,
             ),
         ],
+        actions_alignment=ft.MainAxisAlignment.END,
+    )
+
+    open_dialog(page, dialog)
+    try:
+        return await future
+    finally:
+        if not future.done():
+            future.cancel()
+
+
+@dataclass(frozen=True)
+class Choice:
+    """A button of :func:`choice_dialog`: what it returns, its text, and whether it is red."""
+
+    key: str
+    text: str
+    destructive: bool = False
+
+
+async def choice_dialog(
+    page: ft.Page | None,
+    title: str,
+    message: str,
+    choices: list[Choice],
+    cancel_text: str = "Отказ",
+) -> str | None:
+    """Awaitable modal question with several answers; the key of the one chosen.
+
+    ``None`` when the user cancels or there is no page. The buttons follow the cancel
+    button in the order given, so the last is the one under the hand.
+    """
+    if page is None:
+        return None
+
+    future: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+
+    def close(result: str | None) -> None:
+        if not future.done():
+            future.set_result(result)
+        close_dialog(dialog)
+
+    def button(choice: Choice) -> ft.TextButton:
+        return ft.TextButton(
+            choice.text,
+            on_click=lambda e: close(choice.key),
+            style=ft.ButtonStyle(color=theme.PROBLEM) if choice.destructive else None,
+        )
+
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(title),
+        content=ft.Text(message),
+        actions=[ft.TextButton(cancel_text, on_click=lambda e: close(None))]
+        + [button(choice) for choice in choices],
         actions_alignment=ft.MainAxisAlignment.END,
     )
 

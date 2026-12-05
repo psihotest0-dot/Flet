@@ -28,6 +28,9 @@ from api.limits import (
 )
 from api.models import (
     MEMORY_CANDIDATE,
+    ArchivedConversation,
+    ArchiveList,
+    ArchiveResult,
     ChatAttachment,
     IngestedFile,
     LibraryAddResult,
@@ -297,6 +300,29 @@ class APIClient:
         _raise_for_status(response)
         # Only the first 8 characters: the full id is the key to the conversation.
         logger.info("Session %s deleted.", session_id[:8])
+
+    async def archive_session(self, session_id: str, name: str) -> ArchiveResult:
+        """Put a conversation in the archive instead of deleting it (P107).
+
+        Its messages and summary stay on the backend under an id of their own
+        (``ArchiveResult.archive_id``) and the conversation starts empty under its old
+        id. ``name`` is the name of the chat, kept with it for the list of the archive.
+        A conversation without messages is not archived (``archived`` is false).
+        """
+        response = await self.client.post(
+            f"{SESSIONS_PATH}{quote(session_id, safe='')}/archive", json={"name": name}
+        )
+        _raise_for_status(response)
+        result = ArchiveResult(**response.json())
+        logger.info(
+            "Session %s archived (%d messages).", session_id[:8], result.messages
+        )
+        return result
+
+    async def list_archive(self) -> list[ArchivedConversation]:
+        """The archived conversations, newest first (``GET /chat/archive``)."""
+        response = await self._get("/chat/archive")
+        return ArchiveList(**response.json()).conversations
 
     @staticmethod
     def _book_path(session_id: str) -> str:
