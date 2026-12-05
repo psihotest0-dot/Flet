@@ -32,6 +32,7 @@ from api.models import (
     ArchiveList,
     ArchiveResult,
     ChatAttachment,
+    DiaryEntry,
     IngestedFile,
     LibraryAddResult,
     Memory,
@@ -569,6 +570,18 @@ class APIClient:
         response = await self.client.delete(f"/rules/{rule_id}")
         _raise_for_status(response)
         logger.info("Rule %s deleted.", rule_id)
+
+    async def list_diary(self) -> list[DiaryEntry]:
+        """The entries of Lili's diary, newest first. A backend without it answers 404."""
+        response = await self._get("/diary")
+        return [DiaryEntry(**item) for item in response.json()]
+
+    async def delete_diary_entry(self, entry_id: str) -> None:
+        """Delete one entry of Lili's diary for good."""
+        response = await self.client.delete(f"/diary/{quote(entry_id, safe='')}")
+        _raise_for_status(response)
+        # The id only: the entry quotes the user's own words.
+        logger.info("Diary entry %s deleted.", entry_id)
 
     async def list_oracle_decisions(
         self,

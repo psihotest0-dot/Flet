@@ -47,12 +47,15 @@ import api.limits as limits
 from api.client import APIClient
 from api.errors import APIError, StreamError
 from api.models import (
+    DIARY_CORRECTION,
+    DIARY_PRAISE,
     MEMORY_ACTIVE,
     MEMORY_CANDIDATE,
     RULE_KIND,
     STYLE_KIND,
     WRITE_FILE_KIND,
     ChatAttachment,
+    DiaryEntry,
     IngestedFile,
     Memory,
     Message,
@@ -194,6 +197,8 @@ CASES = [
     ),
     case("list_rules", "plain", lambda c, d: c.list_rules()),
     case("delete_rule", "plain", lambda c, d: c.delete_rule(4)),
+    case("list_diary", "plain", lambda c, d: c.list_diary()),
+    case("delete_diary_entry", "plain", lambda c, d: c.delete_diary_entry(ID)),
     case("list_oracle_decisions", "newest", lambda c, d: c.list_oracle_decisions()),
     case(
         "list_oracle_decisions",
@@ -334,6 +339,7 @@ PAIRS = [
     (SessionBook, "SessionBook"),
     (UserFile, "UserFile"),
     (Rule, "Rule"),
+    (DiaryEntry, "DiaryEntry"),
     (OracleDecision, "OracleEvaluation"),
     (OracleDecisionPage, "OracleDecisionList"),
     (IngestedFile, "IngestedFile"),
@@ -450,6 +456,7 @@ def test_the_proposal_kinds_are_the_ones_the_card_knows():
 def test_the_memory_statuses_and_rule_kinds_are_the_contracts():
     assert {MEMORY_ACTIVE, MEMORY_CANDIDATE} == set(enum_of("Memory", "status"))
     assert {RULE_KIND, STYLE_KIND} == set(enum_of("Rule", "kind"))
+    assert {DIARY_PRAISE, DIARY_CORRECTION} == set(enum_of("DiaryEntry", "kind"))
 
 
 def test_the_oracle_tab_knows_every_verdict_status_and_mode():

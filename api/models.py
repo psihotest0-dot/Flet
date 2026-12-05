@@ -261,6 +261,28 @@ class Rule(BaseModel):
     updated_at: datetime | None = None
 
 
+DIARY_PRAISE = "praise"
+DIARY_CORRECTION = "correction"
+
+
+class DiaryEntry(BaseModel):
+    """An entry of Lili's diary (the backend's P112): what she learned about herself.
+
+    A job of the backend writes it from a praise (``kind`` ``praise``) or a correction
+    (``correction``) of the user, after the conversation has been quiet: ``his_words``
+    is his message as he wrote it, ``event`` what happened and ``lesson`` what she
+    concluded, both in her words. The app only reads an entry and deletes a wrong one.
+    """
+
+    id: str
+    session_id: str = ""
+    kind: str = ""
+    his_words: str = ""
+    event: str = ""
+    lesson: str = ""
+    created_at: datetime | None = None
+
+
 class OracleDecision(BaseModel):
     """One line of the Oracle journal: what the trading bot asked and what came back.
 

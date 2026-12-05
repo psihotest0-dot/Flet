@@ -677,12 +677,12 @@ def select_tab(tabs: ft.Tabs, index: int) -> None:
     tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=index)))
 
 
-def test_the_files_of_the_assistant_are_the_last_tab_and_built_when_first_opened(
+def test_the_files_of_the_assistant_are_the_fifth_tab_and_built_when_first_opened(
     start_app,
 ):
     tabs = start_app()
 
-    assert tab_labels(tabs)[-1] == "Файлове на Лили"
+    assert tab_labels(tabs)[4] == "Файлове на Лили"
     assert not isinstance(tab_view(tabs, 4), UserFilesView)
 
     select_tab(tabs, 4)

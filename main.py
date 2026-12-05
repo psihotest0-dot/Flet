@@ -21,6 +21,7 @@ from state.settings import (
 )
 from views import theme
 from views.chat import ChatView
+from views.diary import DiaryView
 from views.files import FilesView
 from views.memory import MemoryView
 from views.oracle import OracleView
@@ -66,6 +67,7 @@ TABS = (
     TabSpec("Файлове", FilesView),
     TabSpec("Бот", OracleView, "refresh"),
     TabSpec("Файлове на Лили", UserFilesView, "refresh"),
+    TabSpec("Дневникът на Лили", DiaryView, "refresh"),
 )
 # Libraries that log every single request on INFO.
 NOISY_LOGGERS = ("httpx", "httpcore")
