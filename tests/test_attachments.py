@@ -461,7 +461,7 @@ async def test_what_cannot_be_attached_is_reported_and_does_not_stop_the_others(
     reports = [c.args[1] for c in snackbar.call_args_list]
     problems = next(r for r in reports if r.startswith("Не са прикачени"))
     assert "program.exe: не е текстов файл" in problems
-    assert "huge.log: файлът е по-голям от 256 KB" in problems
+    assert "huge.log: файлът е по-голям от 1 MB" in problems
     assert "empty.txt: файлът е празен" in problems
     assert any("ok.py" in r for r in reports), "and the good one is confirmed"
 
@@ -505,7 +505,7 @@ async def test_a_refused_upload_says_why_in_bulgarian(view, mock_api_client, tmp
         await view.attach_files([picked(tmp_path, "a.txt", b"x")])
 
     message = snackbar.call_args.args[1]
-    assert "20 файла" in message and "1 MB" in message
+    assert "20 файла" in message and "4 MB" in message
     assert "attached files" not in message
 
 

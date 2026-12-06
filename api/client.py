@@ -23,6 +23,7 @@ from api.errors import APIError, FileTooLargeError, without_quoted
 from api.limits import (
     DEFAULT_IMPORTANCE,
     MAX_BILL_BYTES,
+    MAX_DOCUMENT_BYTES,
     MAX_UPLOAD_BYTES,
     MAX_UPLOAD_MB,
 )
@@ -260,6 +261,42 @@ class APIClient:
         attachment = ChatAttachment(**response.json())
         logger.info(
             "Attachment %s stored (%d bytes, %d lines, version %d).",
+            attachment.id,
+            attachment.bytes,
+            attachment.lines,
+            attachment.version,
+        )
+        return attachment
+
+    async def upload_attachment_document(
+        self, session_id: str, path: Path, filename: str
+    ) -> ChatAttachment:
+        """Attach a document (PDF, DOCX, EPUB, a picture of text) to a conversation.
+
+        The backend reads its text the way the library does and attaches that text
+        under the document's name; the document itself is not kept. Reading a scan by
+        OCR takes a while, so the read has no timeout. :class:`FileTooLargeError` for a
+        document over ``MAX_DOCUMENT_BYTES``. Only the id and the sizes are logged.
+        """
+        size = await asyncio.to_thread(lambda: path.stat().st_size)
+        if size > MAX_DOCUMENT_BYTES:
+            raise FileTooLargeError(
+                f"File too large. Maximum size is {MAX_DOCUMENT_BYTES >> 20}MB."
+            )
+        source = await asyncio.to_thread(path.open, "rb")
+        try:
+            response = await self.client.post(
+                "/chat/attachments/document",
+                data={"session_id": session_id},
+                files={"file": (filename, source, "application/octet-stream")},
+                timeout=httpx.Timeout(5.0, read=None),
+            )
+        finally:
+            source.close()
+        _raise_for_status(response)
+        attachment = ChatAttachment(**response.json())
+        logger.info(
+            "Document attachment %s stored (%d bytes of text, %d lines, version %d).",
             attachment.id,
             attachment.bytes,
             attachment.lines,

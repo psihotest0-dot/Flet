@@ -10,20 +10,43 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import PurePath
 
 from api.limits import (
+    DOCUMENT_EXTENSIONS,
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
     MAX_ATTACHMENTS_TOTAL_BYTES,
+    MAX_DOCUMENT_BYTES,
 )
 
 # Why a file is not taken, in the words of the user's screen; the first is also the
 # answer to a 413, the second to a 422 of the backend.
-FILE_TOO_BIG_TEXT = f"файлът е по-голям от {MAX_ATTACHMENT_BYTES // 1024} KB"
+FILE_TOO_BIG_TEXT = f"файлът е по-голям от {MAX_ATTACHMENT_BYTES >> 20} MB"
 TOO_MANY_FILES_TEXT = (
     f"в разговора вече има {MAX_ATTACHMENTS} файла или файловете му надхвърлят "
-    f"{MAX_ATTACHMENTS_TOTAL_BYTES // (1024 * 1024)} MB"
+    f"{MAX_ATTACHMENTS_TOTAL_BYTES >> 20} MB"
 )
+# Why a document (PDF, DOCX, EPUB…) is not taken: the paperclip sends it for its text.
+DOCUMENT_TOO_BIG_TEXT = (
+    f"документът е по-голям от {MAX_DOCUMENT_BYTES >> 20} MB — качи го в библиотеката "
+    "(таб „Файлове“)"
+)
+DOCUMENT_TEXT_TOO_BIG_TEXT = (
+    f"текстът му е над {MAX_ATTACHMENT_BYTES >> 20} MB — качи го в библиотеката "
+    "(таб „Файлове“) и поискай обобщение с „Анализ“"
+)
+DOCUMENT_UNREADABLE_TEXT = "този вид документ не мога да прочета"
+DOCUMENT_NO_TEXT = "в документа няма текст, който да прочета"
+DOCUMENT_PASSWORD_TEXT = "документът е защитен с парола"
+DOCUMENT_SLOW_TEXT = "четенето на документа отне твърде дълго"
+
+
+def is_document(name: str) -> bool:
+    """Whether the paperclip sends the file for its text (a PDF, a DOCX…), not as text."""
+    return PurePath(name).suffix.lower() in DOCUMENT_EXTENSIONS
+
+
 # A field that grows by this many characters at once got a paste: typing never does.
 PASTE_THRESHOLD_CHARS = 3000
 

@@ -108,6 +108,12 @@ def a_bill(client, folder):
     return client.upload_bill(SESSION, path, "сметка.pdf")
 
 
+def a_document(client, folder):
+    path = folder / "report.pdf"
+    path.write_bytes(b"%PDF-1.4 a report")
+    return client.upload_attachment_document(SESSION, path, "доклад.pdf")
+
+
 def case(method, variant, call):
     """One way to call ``APIClient.method``; ``call(client, folder)`` makes the call."""
     return pytest.param(method, call, id=f"{method}-{variant}")
@@ -117,6 +123,7 @@ CASES = [
     case("check_health", "plain", lambda c, d: c.check_health()),
     case("upload_file", "plain", an_upload),
     case("upload_bill", "plain", a_bill),
+    case("upload_attachment_document", "plain", a_document),
     case("delete_file", "plain", lambda c, d: c.delete_file(ID)),
     case("list_files", "plain", lambda c, d: c.list_files()),
     case("get_file_status", "plain", lambda c, d: c.get_file_status(ID)),

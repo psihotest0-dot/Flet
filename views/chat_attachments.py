@@ -20,16 +20,23 @@ from pathlib import Path
 
 import flet as ft
 
-from api.errors import APIError
-from api.limits import MAX_ATTACHMENT_BYTES, MESSAGE_TOKEN_LIMIT
+from api.errors import APIError, FileTooLargeError
+from api.limits import MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES, MESSAGE_TOKEN_LIMIT
 from api.models import ChatAttachment
 from views.attachments import (
+    DOCUMENT_NO_TEXT,
+    DOCUMENT_PASSWORD_TEXT,
+    DOCUMENT_SLOW_TEXT,
+    DOCUMENT_TEXT_TOO_BIG_TEXT,
+    DOCUMENT_TOO_BIG_TEXT,
+    DOCUMENT_UNREADABLE_TEXT,
     FILE_TOO_BIG_TEXT,
     PASTE_THRESHOLD_CHARS,
     TOO_MANY_FILES_TEXT,
     NotAttachable,
     estimate_message_tokens,
     inserted_text,
+    is_document,
     paste_file_name,
     read_text_file,
 )
@@ -136,11 +143,18 @@ class ChatAttachmentsMixin:
                 size = await asyncio.to_thread(
                     lambda p=picked.path: Path(p).stat().st_size
                 )
-                if size > MAX_ATTACHMENT_BYTES:
-                    raise NotAttachable(picked.name, FILE_TOO_BIG_TEXT)
-                raw = await asyncio.to_thread(Path(picked.path).read_bytes)
-                text = read_text_file(raw, picked.name)
-                await self._store_attachment(picked.name, text)
+                if is_document(picked.name):
+                    # A PDF, a DOCX…: the backend reads its text (P117).
+                    if size > MAX_DOCUMENT_BYTES:
+                        raise NotAttachable(picked.name, DOCUMENT_TOO_BIG_TEXT)
+                    show_snackbar(self.page_ref, f"Чета текста на „{picked.name}“…")
+                    await self._store_document(Path(picked.path), picked.name)
+                else:
+                    if size > MAX_ATTACHMENT_BYTES:
+                        raise NotAttachable(picked.name, FILE_TOO_BIG_TEXT)
+                    raw = await asyncio.to_thread(Path(picked.path).read_bytes)
+                    text = read_text_file(raw, picked.name)
+                    await self._store_attachment(picked.name, text)
             except NotAttachable as ex:
                 # The screen names the file; the log only says what kind it was.
                 logger.warning("Skipped %s: %s", file_kind(picked.name), ex.reason)
@@ -157,7 +171,12 @@ class ChatAttachmentsMixin:
                     error_for_log(ex),
                     exc_info=is_unexpected(ex),
                 )
-                problems.append(f"{picked.name}: {self._attach_error_text(ex)}")
+                why = (
+                    self._document_error_text(ex)
+                    if is_document(picked.name)
+                    else self._attach_error_text(ex)
+                )
+                problems.append(f"{picked.name}: {why}")
             else:
                 attached.append(picked.name)
         await self.load_attachments()
@@ -173,6 +192,37 @@ class ChatAttachmentsMixin:
     async def _store_attachment(self, name: str, text: str) -> ChatAttachment:
         """Send one file to the backend for the open conversation."""
         return await self.api_client.upload_attachment(self.session_id, name, text)
+
+    async def _store_document(self, path: Path, name: str) -> ChatAttachment:
+        """Send one document to the backend, which attaches its text."""
+        return await self.api_client.upload_attachment_document(
+            self.session_id, path, name
+        )
+
+    @staticmethod
+    def _document_error_text(error: BaseException) -> str:
+        """Why the backend would not take a document, in words the user can act on."""
+        if isinstance(error, FileTooLargeError):
+            return DOCUMENT_TOO_BIG_TEXT
+        if isinstance(error, APIError):
+            message = (error.message or "").lower()
+            if error.status == 413:
+                if "document is over" in message:
+                    return DOCUMENT_TOO_BIG_TEXT
+                return DOCUMENT_TEXT_TOO_BIG_TEXT
+            if error.status == 415:
+                return DOCUMENT_UNREADABLE_TEXT
+            if error.status == 504:
+                return DOCUMENT_SLOW_TEXT
+            if error.status == 422:
+                if "no text" in message:
+                    return DOCUMENT_NO_TEXT
+                if "password" in message:
+                    return DOCUMENT_PASSWORD_TEXT
+                if "could not be read" in message:
+                    return DOCUMENT_UNREADABLE_TEXT
+                return TOO_MANY_FILES_TEXT
+        return ChatAttachmentsMixin._attach_error_text(error)
 
     @staticmethod
     def _attach_error_text(error: BaseException) -> str:

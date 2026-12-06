@@ -22,11 +22,20 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_BILL_BYTES = 20 << 20
 
 # A file attached to one conversation (``/chat/attachments``, internal/attachments):
-# at most 256 KB a file, 20 files and 1 MB for the whole conversation. The backend
-# checks them again (413, 422); the client checks first, to answer in Bulgarian.
-MAX_ATTACHMENT_BYTES = 256 * 1024
+# at most 1 MB of text a file, 20 files and 4 MB for the whole conversation (256 KB and
+# 1 MB until 2026-12-06, P117). The backend checks them again (413, 422); the client
+# checks first, to answer in Bulgarian.
+MAX_ATTACHMENT_BYTES = 1024 * 1024
 MAX_ATTACHMENTS = 20
-MAX_ATTACHMENTS_TOTAL_BYTES = 1024 * 1024
+MAX_ATTACHMENTS_TOTAL_BYTES = 4 * 1024 * 1024
+
+# A document the paperclip sends for its text (``/chat/attachments/document``,
+# ``attachments.MaxDocumentBytes``): the backend reads it as the library does and
+# attaches the text, which is bounded by MAX_ATTACHMENT_BYTES.
+MAX_DOCUMENT_BYTES = 50 << 20
+DOCUMENT_EXTENSIONS = frozenset(
+    {".pdf", ".docx", ".epub", ".html", ".htm", ".xlsx", ".png", ".jpg", ".jpeg"}
+)
 
 # The backend refuses a message longer than this (estimated: four bytes a token;
 # ``maxUserMessageTokens`` in internal/agent).
