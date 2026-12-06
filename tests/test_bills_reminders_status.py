@@ -517,3 +517,34 @@ def test_each_tab_loads_itself_when_mounted(mock_page):
 def test_the_module_names_the_text_it_shows():
     # The bills module is what the tab reads its texts from; a rename shows here.
     assert bills_module.TITLE == "Сметки"
+
+
+# ------------------------------------------------------ with a real Flet session
+@pytest.mark.asyncio
+async def test_flet_accepts_the_three_tabs_and_their_cards():
+    """The mocks cannot say whether Flet takes the controls; a real session can."""
+    from helpers import real_session
+
+    api_client = MagicMock(spec=APIClient)
+    api_client.list_bills = AsyncMock(
+        return_value=Bills(
+            bills=[Bill(**UNPAID_LATER), Bill(**DEBIT)],
+            standing=[STANDING],
+            truncated=True,
+        )
+    )
+    api_client.list_reminders = AsyncMock(return_value=[Reminder(**REMINDER)])
+    api_client.system_status = AsyncMock(return_value=SystemStatus(**STATUS))
+
+    for view_class in (BillsView, RemindersView, SystemStatusView):
+        session, connection = real_session()
+        page = session.page
+        view = view_class(page, api_client)
+        page.add(view)
+        connection.sent.clear()
+
+        await view.load()
+
+        assert connection.sent, f"{view_class.__name__}: loading changed nothing"
+        assert view.list_column.controls
+        assert view.notice.visible is False
