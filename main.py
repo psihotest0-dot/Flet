@@ -20,16 +20,19 @@ from state.settings import (
     save_settings,
 )
 from views import theme
+from views.bills import BillsView
 from views.chat import ChatView
 from views.diary import DiaryView
 from views.files import FilesView
 from views.memory import MemoryView
 from views.oracle import OracleView
+from views.reminders import RemindersView
 from views.settings_dialog import (
     INSECURE_URL_NOTE,
     SettingsDialog,
     is_plain_http_to_another_computer,
 )
+from views.system_status import SystemStatusView
 from views.ui_utils import (
     SETTINGS_NOT_SAVED_TEXT,
     has_open_dialog,
@@ -68,6 +71,9 @@ TABS = (
     TabSpec("Бот", OracleView, "refresh"),
     TabSpec("Файлове на Лили", UserFilesView, "refresh"),
     TabSpec("Дневникът на Лили", DiaryView, "refresh"),
+    TabSpec("Сметки", BillsView, "refresh"),
+    TabSpec("Напомняния", RemindersView, "refresh"),
+    TabSpec("Състояние", SystemStatusView, "refresh"),
 )
 # Libraries that log every single request on INFO.
 NOISY_LOGGERS = ("httpx", "httpcore")

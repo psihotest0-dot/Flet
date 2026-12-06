@@ -199,6 +199,10 @@ CASES = [
     case("delete_rule", "plain", lambda c, d: c.delete_rule(4)),
     case("list_diary", "plain", lambda c, d: c.list_diary()),
     case("delete_diary_entry", "plain", lambda c, d: c.delete_diary_entry(ID)),
+    case("list_bills", "plain", lambda c, d: c.list_bills()),
+    case("list_reminders", "plain", lambda c, d: c.list_reminders()),
+    case("cancel_reminder", "plain", lambda c, d: c.cancel_reminder(7)),
+    case("system_status", "plain", lambda c, d: c.system_status()),
     case("list_oracle_decisions", "newest", lambda c, d: c.list_oracle_decisions()),
     case(
         "list_oracle_decisions",

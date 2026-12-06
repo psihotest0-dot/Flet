@@ -31,6 +31,7 @@ from api.models import (
     ArchivedConversation,
     ArchiveList,
     ArchiveResult,
+    Bills,
     ChatAttachment,
     DiaryEntry,
     IngestedFile,
@@ -39,9 +40,11 @@ from api.models import (
     Message,
     OracleDecisionPage,
     Proposal,
+    Reminder,
     Rule,
     SessionBook,
     SessionBookResponse,
+    SystemStatus,
     TaskPlan,
     TelegramSession,
     TelegramSessionList,
@@ -582,6 +585,30 @@ class APIClient:
         _raise_for_status(response)
         # The id only: the entry quotes the user's own words.
         logger.info("Diary entry %s deleted.", entry_id)
+
+    async def list_bills(self) -> Bills:
+        """The kept bills (newest first) and the standing bills. A backend without
+        them (older, or ``BILLS_ENABLED`` off) answers 404."""
+        response = await self._get("/v1/bills")
+        return Bills(**response.json())
+
+    async def list_reminders(self) -> list[Reminder]:
+        """The kept reminders, the next first. A backend without them (older, or
+        ``REMINDERS_ENABLED`` off) answers 404."""
+        response = await self._get("/v1/reminders")
+        return [Reminder(**item) for item in response.json()]
+
+    async def cancel_reminder(self, reminder_id: int) -> None:
+        """Cancel a kept reminder, as "махни напомнянето" in the chat does."""
+        response = await self.client.delete(f"/v1/reminders/{int(reminder_id)}")
+        _raise_for_status(response)
+        # The id only: the text of a reminder is the user's own.
+        logger.info("Reminder %s cancelled.", reminder_id)
+
+    async def system_status(self) -> SystemStatus:
+        """The state of the system: the backend runs its checks at once (4 s at most)."""
+        response = await self._get("/system/status")
+        return SystemStatus(**response.json())
 
     async def list_oracle_decisions(
         self,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, field_validator
@@ -281,6 +281,90 @@ class DiaryEntry(BaseModel):
     event: str = ""
     lesson: str = ""
     created_at: datetime | None = None
+
+
+class Bill(BaseModel):
+    """A kept bill (the backend's P102): ``amount`` and the ``*_name`` fields are as
+    the chat says them; the dates are days (``2026-12-15``) or absent. ``unpaid``
+    is a bill the user still pays himself ("платих …" in the chat marks it paid)."""
+
+    id: int
+    issuer: str = ""
+    kind: str = ""
+    kind_name: str = ""
+    amount_cents: int = 0
+    currency: str = ""
+    amount: str = ""
+    invoice_date: date | None = None
+    due_date: date | None = None
+    paid_date: date | None = None
+    payment: str = ""
+    payment_name: str = ""
+    repeat: str = ""
+    repeat_name: str = ""
+    summary: str = ""
+    file_name: str = ""
+    unpaid: bool = False
+
+
+class StandingBill(BaseModel):
+    """A bill paid every month or year without a document; ``when`` says its days."""
+
+    id: int
+    issuer: str = ""
+    kind: str = ""
+    kind_name: str = ""
+    amount_cents: int = 0
+    currency: str = ""
+    amount: str = ""
+    when: str = ""
+    payment: str = ""
+    payment_name: str = ""
+    summary: str = ""
+
+
+class Bills(BaseModel):
+    """``GET /v1/bills``: the kept bills, newest first (``truncated`` when the
+    backend has more than it lists), and the standing bills."""
+
+    bills: list[Bill] = []
+    truncated: bool = False
+    standing: list[StandingBill] = []
+
+
+class Reminder(BaseModel):
+    """A kept reminder: ``next`` is when it is sent next, in words as the chat says
+    it; ``repeat`` is empty for one sent once."""
+
+    id: int
+    session_id: str = ""
+    text: str = ""
+    next_at: datetime | None = None
+    next: str = ""
+    repeat: str = ""
+    early: bool = False
+
+
+# ``StatusCheck.state``: works, should work and does not, turned off.
+STATUS_OK = "ok"
+STATUS_PROBLEM = "problem"
+STATUS_OFF = "off"
+
+
+class StatusCheck(BaseModel):
+    """A line of the state of the system: ``state`` is ``ok``, ``problem`` or ``off``."""
+
+    name: str = ""
+    state: str = ""
+    detail: str = ""
+
+
+class SystemStatus(BaseModel):
+    """``GET /system/status``: when the server started and its checks, in order."""
+
+    started_at: datetime | None = None
+    checked_at: datetime | None = None
+    checks: list[StatusCheck] = []
 
 
 class OracleDecision(BaseModel):

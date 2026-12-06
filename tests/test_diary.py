@@ -361,16 +361,15 @@ def select_tab(tabs: ft.Tabs, index: int) -> None:
     tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=index)))
 
 
-def test_the_diary_is_the_last_tab_and_built_when_first_opened(start_app):
+def test_the_diary_is_a_tab_and_built_when_first_opened(start_app):
     tabs = start_app()
 
-    assert tab_labels(tabs)[-1] == "Дневникът на Лили"
-    last = len(tab_labels(tabs)) - 1
-    assert not isinstance(tab_view(tabs, last), DiaryView)
+    index = tab_labels(tabs).index("Дневникът на Лили")
+    assert not isinstance(tab_view(tabs, index), DiaryView)
 
-    select_tab(tabs, last)
+    select_tab(tabs, index)
 
-    assert isinstance(tab_view(tabs, last), DiaryView)
+    assert isinstance(tab_view(tabs, index), DiaryView)
 
 
 # ------------------------------------------------------ with a real Flet session

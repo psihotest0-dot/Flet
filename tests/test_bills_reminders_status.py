@@ -1,0 +1,519 @@
+"""The tabs of the backend's P102: the bills, the reminders and the state of the system."""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, date, datetime
+from unittest.mock import AsyncMock, MagicMock
+
+import flet as ft
+import httpx
+import pytest
+import respx
+
+from api.client import APIClient
+from api.errors import APIError
+from api.models import Bill, Bills, Reminder, StatusCheck, SystemStatus
+from views import bills as bills_module
+from views import reminders as reminders_module
+from views import ui_utils as ui_utils_module
+from views.bills import (
+    EMPTY_TEXT as BILLS_EMPTY,
+)
+from views.bills import (
+    OLD_BACKEND_TEXT as BILLS_OLD,
+)
+from views.bills import (
+    TRUNCATED_TEXT,
+    BillsView,
+    count_line,
+    dates_line,
+    to_pay,
+)
+from views.reminders import (
+    EMPTY_TEXT as REMINDERS_EMPTY,
+)
+from views.reminders import (
+    RemindersView,
+    reminders_label,
+    when_line,
+)
+from views.system_status import (
+    ALL_OK_TEXT,
+    SystemStatusView,
+    state_icon,
+)
+from views.system_status import (
+    OLD_BACKEND_TEXT as STATUS_OLD,
+)
+from views.system_status import (
+    count_line as status_count_line,
+)
+
+USER_ID = "123e4567-e89b-12d3-a456-426614174000"
+BASE = "http://localhost:8080"
+
+UNPAID_LATER = {
+    "id": 1,
+    "issuer": "Стадтверке",
+    "kind": "electricity",
+    "kind_name": "ток",
+    "amount_cents": 4718,
+    "currency": "EUR",
+    "amount": "47,18 €",
+    "due_date": "2026-12-15",
+    "invoice_date": "2026-12-01",
+    "payment": "transfer",
+    "payment_name": "плащаш с превод",
+    "repeat": "monthly",
+    "repeat_name": "всеки месец",
+    "summary": "ток за ноември",
+    "file_name": "bill.pdf",
+    "unpaid": True,
+}
+UNPAID_SOONER = {
+    **UNPAID_LATER,
+    "id": 2,
+    "issuer": "Зъболекар",
+    "due_date": "2026-12-08",
+}
+UNPAID_NO_DAY = {**UNPAID_LATER, "id": 3, "issuer": "Без падеж", "due_date": None}
+DEBIT = {
+    **UNPAID_LATER,
+    "id": 4,
+    "issuer": "Телеком",
+    "payment": "direct_debit",
+    "payment_name": "тегли се от сметката",
+    "unpaid": False,
+}
+STANDING = {
+    "id": 9,
+    "issuer": "Нетфликс",
+    "kind": "subscription",
+    "kind_name": "абонаменти",
+    "amount_cents": 1399,
+    "currency": "EUR",
+    "amount": "13,99 €",
+    "when": "всеки месец на 28-о число",
+    "payment": "direct_debit",
+    "payment_name": "тегли се от сметката",
+    "summary": "",
+}
+REMINDER = {
+    "id": 7,
+    "session_id": "app-chat",
+    "text": "да платя тока",
+    "next_at": "2026-11-25T08:00:00Z",
+    "next": "утре, сряда, 25.11.2026, в 09:00",
+    "repeat": "",
+    "early": False,
+}
+STATUS = {
+    "started_at": "2026-12-06T08:12:19Z",
+    "checked_at": "2026-12-06T08:40:00Z",
+    "checks": [
+        {"name": "База данни", "state": "ok", "detail": "отговаря (2 ms)"},
+        {"name": "Telegram", "state": "off", "detail": "изключен"},
+        {"name": "Автоматичен бекъп", "state": "problem", "detail": "няма бекъп"},
+    ],
+}
+
+
+@pytest.fixture
+def client():
+    return APIClient(base_url=BASE, user_id=USER_ID)
+
+
+# --------------------------------------------------------------------- client
+@respx.mock
+@pytest.mark.asyncio
+async def test_the_bills_are_read_with_the_user_and_parsed(client):
+    route = respx.get(f"{BASE}/v1/bills").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "bills": [UNPAID_LATER, DEBIT],
+                "truncated": True,
+                "standing": [STANDING],
+            },
+        )
+    )
+
+    out = await client.list_bills()
+
+    assert route.calls.last.request.headers["X-User-ID"] == USER_ID
+    assert [b.issuer for b in out.bills] == ["Стадтверке", "Телеком"]
+    assert out.bills[0].due_date == date(2026, 12, 15)
+    assert out.bills[0].paid_date is None
+    assert out.truncated is True
+    assert out.standing[0].when == "всеки месец на 28-о число"
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_the_reminders_are_read_and_one_is_cancelled_by_its_id(client, caplog):
+    respx.get(f"{BASE}/v1/reminders").mock(
+        return_value=httpx.Response(200, json=[REMINDER])
+    )
+    route = respx.delete(f"{BASE}/v1/reminders/7").mock(
+        return_value=httpx.Response(204)
+    )
+    caplog.set_level(logging.INFO, logger="api.client")
+
+    reminders = await client.list_reminders()
+    await client.cancel_reminder(7)
+
+    assert reminders[0].next_at == datetime(2026, 11, 25, 8, 0, tzinfo=UTC)
+    assert route.calls.last.request.headers["X-User-ID"] == USER_ID
+    assert "Reminder 7 cancelled" in caplog.text
+    assert "да платя тока" not in caplog.text, "the text is the user's own"
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_a_reminder_id_is_a_number(client):
+    with pytest.raises((ValueError, TypeError)):
+        await client.cancel_reminder("../diary/1")  # type: ignore[arg-type]
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_the_state_of_the_system_is_read(client):
+    respx.get(f"{BASE}/system/status").mock(
+        return_value=httpx.Response(200, json=STATUS)
+    )
+
+    status = await client.system_status()
+
+    assert [c.state for c in status.checks] == ["ok", "off", "problem"]
+    assert status.started_at == datetime(2026, 12, 6, 8, 12, 19, tzinfo=UTC)
+
+
+@respx.mock
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["list_bills", "list_reminders", "system_status"])
+async def test_a_backend_without_the_list_answers_404(client, method):
+    respx.get(url__regex=rf"{BASE}/.*").mock(
+        return_value=httpx.Response(404, text="404 page not found")
+    )
+
+    with pytest.raises(APIError) as exc_info:
+        await getattr(client, method)()
+
+    assert exc_info.value.status == 404
+
+
+# -------------------------------------------------------------------- helpers
+def test_what_is_to_pay_comes_nearest_due_day_first():
+    bills = [Bill(**b) for b in (UNPAID_LATER, DEBIT, UNPAID_NO_DAY, UNPAID_SOONER)]
+
+    assert [b.issuer for b in to_pay(bills)] == ["Зъболекар", "Стадтверке", "Без падеж"]
+
+
+def test_the_days_of_a_bill():
+    assert dates_line(Bill(**UNPAID_LATER)) == "падеж 15.12.2026 · фактура 01.12.2026"
+    assert dates_line(Bill(id=1, paid_date="2026-10-02")) == "платена 02.10.2026"
+    assert dates_line(Bill(id=1)) == ""
+
+
+def test_the_count_of_the_bills():
+    data = Bills(bills=[Bill(**UNPAID_LATER), Bill(**DEBIT)], standing=[STANDING])
+    assert count_line(data) == "сметки: 2 · за плащане: 1 · постоянни: 1"
+    assert count_line(Bills(bills=[Bill(**DEBIT)])) == "сметки: 1 · за плащане: 0"
+
+
+def test_when_a_reminder_comes():
+    assert when_line(Reminder(**REMINDER)) == (
+        "Следващото: утре, сряда, 25.11.2026, в 09:00"
+    )
+    daily = Reminder(**{**REMINDER, "repeat": "всеки ден"})
+    assert when_line(daily).endswith(" · всеки ден")
+    early = Reminder(**{**REMINDER, "early": True})
+    assert when_line(early).endswith("(ден преди деня)")
+    assert reminders_label(1) == "1 напомняне"
+    assert reminders_label(3) == "3 напомняния"
+
+
+def test_the_icon_of_each_state():
+    ok, ok_color = state_icon(StatusCheck(state="ok"))
+    off, _ = state_icon(StatusCheck(state="off"))
+    bad, bad_color = state_icon(StatusCheck(state="problem"))
+    odd, _ = state_icon(StatusCheck(state="нещо ново"))
+    assert ok == ft.Icons.CHECK_CIRCLE
+    assert off == ft.Icons.PAUSE_CIRCLE
+    assert bad == odd == ft.Icons.ERROR, "an unknown state is a problem"
+    assert ok_color != bad_color
+
+
+def test_the_count_line_of_the_state():
+    status = SystemStatus(**STATUS)
+    assert status_count_line(status).startswith("1 проблем · проверено в ")
+    status.checks = status.checks[:2]
+    assert status_count_line(status).startswith(ALL_OK_TEXT)
+
+
+# --------------------------------------------------------------------- the views
+def texts(control: ft.Control) -> list[str]:
+    """Every text under a control, in order."""
+    out = []
+    if isinstance(control, ft.Text) and control.value:
+        out.append(control.value)
+    for attr in ("content", "controls"):
+        child = getattr(control, attr, None)
+        if isinstance(child, list):
+            for c in child:
+                out.extend(texts(c))
+        elif isinstance(child, ft.Control):
+            out.extend(texts(child))
+    return out
+
+
+def all_texts(view) -> list[str]:
+    return [t for c in view.list_column.controls for t in texts(c)]
+
+
+def bills_api(data: dict):
+    api_client = MagicMock(spec=APIClient)
+    api_client.list_bills = AsyncMock(return_value=Bills(**data))
+    return api_client
+
+
+@pytest.mark.asyncio
+async def test_the_bills_tab_shows_what_to_pay_first(mock_page):
+    view = BillsView(
+        mock_page,
+        bills_api(
+            {
+                "bills": [DEBIT, UNPAID_LATER, UNPAID_SOONER],
+                "standing": [STANDING],
+                "truncated": True,
+            }
+        ),
+    )
+
+    await view.load()
+
+    shown = all_texts(view)
+    headings = [t for t in shown if t.endswith(")")]
+    assert headings == ["За плащане (2)", "Постоянни (1)", "Платени и автоматични (1)"]
+    assert shown.index("Зъболекар · ток") < shown.index("Стадтверке · ток")
+    assert shown.index("Стадтверке · ток") < shown.index("Нетфликс · абонаменти")
+    assert shown.index("Нетфликс · абонаменти") < shown.index("Телеком · ток")
+    assert "тегли се от сметката · всеки месец на 28-о число" in shown
+    assert shown[-1] == TRUNCATED_TEXT
+    assert view.count.value == "сметки: 3 · за плащане: 2 · постоянни: 1"
+    assert view.progress.visible is False
+
+
+@pytest.mark.asyncio
+async def test_no_bills_says_how_to_add_one(mock_page):
+    view = BillsView(mock_page, bills_api({}))
+
+    await view.load()
+
+    assert all_texts(view) == [BILLS_EMPTY]
+    assert view.count.value == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [404, 405])
+async def test_a_backend_without_the_bills_says_why(mock_page, status):
+    api_client = bills_api({})
+    api_client.list_bills = AsyncMock(side_effect=APIError(status, "not found"))
+    view = BillsView(mock_page, api_client)
+
+    await view.load()
+
+    assert view.notice.value == BILLS_OLD
+    assert "BILLS_ENABLED" in BILLS_OLD
+    assert view.progress.visible is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [APIError(500, "boom"), httpx.ConnectError("x")])
+async def test_a_failed_load_says_so_and_keeps_what_it_showed(mock_page, error):
+    api_client = bills_api({"bills": [UNPAID_LATER]})
+    view = BillsView(mock_page, api_client)
+    await view.load()
+    api_client.list_bills = AsyncMock(side_effect=error)
+
+    await view.load()
+
+    assert "Неуспешно зареждане на сметките" in view.notice.value
+    assert "Стадтверке · ток" in all_texts(view)
+
+
+@pytest.mark.asyncio
+async def test_a_load_that_was_overtaken_does_not_overwrite_the_newer_one(mock_page):
+    view = BillsView(mock_page, bills_api({}))
+
+    async def slow(*_a):
+        view._load_seq += 1  # another load started while this one waited
+        return Bills(bills=[Bill(**UNPAID_LATER)])
+
+    view.api_client.list_bills = AsyncMock(side_effect=slow)
+
+    await view.load()
+
+    assert view.list_column.controls == []
+
+
+def reminders_api(items=None):
+    api_client = MagicMock(spec=APIClient)
+    api_client.list_reminders = AsyncMock(
+        return_value=[Reminder(**r) for r in (items or [])]
+    )
+    api_client.cancel_reminder = AsyncMock()
+    return api_client
+
+
+@pytest.fixture
+def snackbars(monkeypatch):
+    shown = MagicMock()
+    monkeypatch.setattr(reminders_module, "show_snackbar", shown)
+    monkeypatch.setattr(ui_utils_module, "show_snackbar", shown)
+    return shown
+
+
+@pytest.mark.asyncio
+async def test_the_reminders_tab_lists_them(mock_page):
+    view = RemindersView(mock_page, reminders_api([REMINDER]))
+
+    await view.load()
+
+    assert all_texts(view) == [
+        "да платя тока",
+        "Следващото: утре, сряда, 25.11.2026, в 09:00",
+    ]
+    assert view.count.value == "1 напомняне"
+
+    view.api_client.list_reminders = AsyncMock(return_value=[])
+    await view.load()
+    assert all_texts(view) == [REMINDERS_EMPTY]
+
+
+@pytest.mark.asyncio
+async def test_the_button_of_a_card_cancels_that_reminder(mock_page):
+    view = RemindersView(
+        mock_page, reminders_api([REMINDER, {**REMINDER, "id": 8, "text": "друго"}])
+    )
+    await view.load()
+
+    row = view.list_column.controls[1].content.controls[0]
+    row.controls[1].on_click(None)
+
+    task, reminder = mock_page.run_task.call_args.args
+    assert task == view.cancel_reminder
+    assert reminder.id == 8
+
+
+@pytest.mark.asyncio
+async def test_cancelling_asks_first_and_then_loads_again(
+    mock_page, snackbars, monkeypatch
+):
+    confirm = AsyncMock(return_value=True)
+    monkeypatch.setattr(reminders_module, "confirm_dialog", confirm)
+    api_client = reminders_api()
+    view = RemindersView(mock_page, api_client)
+
+    await view.cancel_reminder(Reminder(**REMINDER))
+
+    assert "„да платя тока“" in confirm.call_args.args[2]
+    api_client.cancel_reminder.assert_awaited_once_with(7)
+    api_client.list_reminders.assert_awaited_once()
+    assert snackbars.call_args.kwargs == {"success": True}
+
+
+@pytest.mark.asyncio
+async def test_declining_cancels_nothing(mock_page, snackbars, monkeypatch):
+    monkeypatch.setattr(
+        reminders_module, "confirm_dialog", AsyncMock(return_value=False)
+    )
+    api_client = reminders_api()
+    view = RemindersView(mock_page, api_client)
+
+    await view.cancel_reminder(Reminder(**REMINDER))
+
+    api_client.cancel_reminder.assert_not_awaited()
+    snackbars.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_cancel_is_an_error_and_nothing_reloads(
+    mock_page, snackbars, monkeypatch
+):
+    monkeypatch.setattr(
+        reminders_module, "confirm_dialog", AsyncMock(return_value=True)
+    )
+    api_client = reminders_api()
+    api_client.cancel_reminder = AsyncMock(side_effect=APIError(500, "boom"))
+    view = RemindersView(mock_page, api_client)
+
+    await view.cancel_reminder(Reminder(**REMINDER))
+
+    snackbars.assert_called_once()
+    assert "success" not in snackbars.call_args.kwargs
+    api_client.list_reminders.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_gone_already_is_not_an_error(
+    mock_page, snackbars, monkeypatch
+):
+    monkeypatch.setattr(
+        reminders_module, "confirm_dialog", AsyncMock(return_value=True)
+    )
+    api_client = reminders_api()
+    api_client.cancel_reminder = AsyncMock(side_effect=APIError(404, "not found"))
+    view = RemindersView(mock_page, api_client)
+
+    await view.cancel_reminder(Reminder(**REMINDER))
+
+    api_client.list_reminders.assert_awaited_once()
+    assert snackbars.call_args.kwargs == {"success": True}
+
+
+@pytest.mark.asyncio
+async def test_the_state_tab_shows_each_check_and_when_the_server_started(mock_page):
+    api_client = MagicMock(spec=APIClient)
+    api_client.system_status = AsyncMock(return_value=SystemStatus(**STATUS))
+    view = SystemStatusView(mock_page, api_client)
+
+    await view.load()
+
+    shown = all_texts(view)
+    assert shown[:6] == [
+        "База данни",
+        "отговаря (2 ms)",
+        "Telegram",
+        "изключен",
+        "Автоматичен бекъп",
+        "няма бекъп",
+    ]
+    assert shown[-1].startswith("Сървърът работи от ")
+    assert view.count.value.startswith("1 проблем")
+
+
+@pytest.mark.asyncio
+async def test_an_older_backend_has_no_state(mock_page):
+    api_client = MagicMock(spec=APIClient)
+    api_client.system_status = AsyncMock(side_effect=APIError(404, "not found"))
+    view = SystemStatusView(mock_page, api_client)
+
+    await view.load()
+
+    assert view.notice.value == STATUS_OLD
+
+
+def test_each_tab_loads_itself_when_mounted(mock_page):
+    for view_class in (BillsView, RemindersView, SystemStatusView):
+        mock_page.run_task.reset_mock()
+        view = view_class(mock_page, MagicMock(spec=APIClient))
+        view.did_mount()
+        mock_page.run_task.assert_called_once_with(view.load)
+        view.will_unmount()
+
+
+def test_the_module_names_the_text_it_shows():
+    # The bills module is what the tab reads its texts from; a rename shows here.
+    assert bills_module.TITLE == "Сметки"

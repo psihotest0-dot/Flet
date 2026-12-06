@@ -1841,6 +1841,9 @@ def test_the_bot_is_the_fourth_tab_and_is_built_when_first_opened(start_app):
         "Бот",
         "Файлове на Лили",
         "Дневникът на Лили",
+        "Сметки",
+        "Напомняния",
+        "Състояние",
     ]
     # Until it is opened, an empty container holds its place.
     assert not isinstance(tab_view(tabs, 3), OracleView)

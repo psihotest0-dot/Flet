@@ -21,11 +21,14 @@ import views.chat_scroll as chat_scroll_module
 from api.client import APIClient
 from state.settings import Settings, load_settings, save_settings
 from views import theme
+from views.bills import BillsView
 from views.diary import DiaryView
 from views.files import FilesView
 from views.memory import MemoryView
 from views.oracle import OracleView
+from views.reminders import RemindersView
 from views.settings_dialog import INSECURE_URL_NOTE
+from views.system_status import SystemStatusView
 from views.user_files import UserFilesView
 
 USER_ID = "123e4567-e89b-12d3-a456-426614174000"
@@ -684,6 +687,9 @@ def test_memory_tab_reloads_each_time_it_is_opened_again(start_app, mock_page):
         (3, "Бот", OracleView, "refresh"),
         (4, "Файлове на Лили", UserFilesView, "refresh"),
         (5, "Дневникът на Лили", DiaryView, "refresh"),
+        (6, "Сметки", BillsView, "refresh"),
+        (7, "Напомняния", RemindersView, "refresh"),
+        (8, "Състояние", SystemStatusView, "refresh"),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )

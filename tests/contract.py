@@ -53,7 +53,7 @@ CHECKED = {
     "additionalProperties",
     "oneOf",
 }
-FORMATS = {"uuid", "date-time", "int64", "double", "binary"}
+FORMATS = {"uuid", "date-time", "date", "int64", "double", "binary"}
 
 UUID = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 DATE_TIME = re.compile(
@@ -61,6 +61,8 @@ DATE_TIME = re.compile(
 )
 EXAMPLE_UUID = "123e4567-e89b-12d3-a456-426614174000"
 EXAMPLE_DATE_TIME = "2026-11-20T10:30:00Z"
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+EXAMPLE_DATE = "2026-11-20"
 INT64 = 2**63
 
 
@@ -162,6 +164,8 @@ def _string_problems(schema: dict, value: str, where: str) -> list[str]:
         found.append(f"{where}: {value!r} is not a UUID")
     if schema.get("format") == "date-time" and not DATE_TIME.match(value):
         found.append(f"{where}: {value!r} is not an RFC 3339 date-time")
+    if schema.get("format") == "date" and not DATE.match(value):
+        found.append(f"{where}: {value!r} is not a date (YYYY-MM-DD)")
     return found
 
 
@@ -209,6 +213,8 @@ def _string_example(schema: dict) -> str:
         return EXAMPLE_UUID
     if schema.get("format") == "date-time":
         return EXAMPLE_DATE_TIME
+    if schema.get("format") == "date":
+        return EXAMPLE_DATE
     if "pattern" in schema:
         return find(st.from_regex(schema["pattern"], fullmatch=True), lambda _: True)
     return "x"
@@ -287,6 +293,8 @@ def _string_strategy(schema: dict) -> st.SearchStrategy[str]:
         return st.uuids().map(str)
     if fmt == "date-time":
         return rfc3339()
+    if fmt == "date":
+        return st.dates().map(lambda d: d.isoformat())
     if "pattern" in schema:
         return st.from_regex(schema["pattern"], fullmatch=True)
     if fmt:
