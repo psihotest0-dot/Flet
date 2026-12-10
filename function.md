@@ -115,7 +115,6 @@
 |---|---|
 | `parse_frame(event, data)` | Събитията на един кадър (`event` е името му, `data` — текстът). `[DONE]` не стига дотук (четецът спира преди това). `event: error` и кадър с ключ `error` хвърлят `StreamError`. |
 | `_stream_error_text(data)` | Текстът на `event: error`: бекендът праща `{"error": "..."}` (с `request_id` за търсене в неговия лог); обикновен текст се взема както е. |
-| `_source_lists(data)` | Източниците на кадър: масивът или списъците `facts`/`chunks`/`sources` на по-стар обект. |
 | `_sources_frame(data)` / `_model_frame(data)` / `_proposals_frame(data)` / `_plan_frame(data)` / `_status_frame(data)` / `_replace_frame(data)` / `_data_frame(data)` | Разборът на кадър по вид. Неразчетим кадър се записва в лога само с размера му (текстът на модела и на документите не влиза в лога); неразбираем `model`, `proposals`, `plan` или `replace` не дава събитие (от `plan` остават само непразните низове), неразбираем или празен `status` дава `Working()`. |
 | `_string_field(data, key)` | `data[key]` на кадър с JSON обект, когато е низ; иначе `None` (за `status` и `replace`). |
 

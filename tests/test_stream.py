@@ -22,15 +22,16 @@ def test_a_data_frame_with_content_is_a_piece_of_the_answer():
     assert parse_frame(None, '{"content": "Hello"}') == [TextChunk("Hello")]
 
 
-def test_the_older_text_key_is_a_piece_of_the_answer_too():
-    assert parse_frame("message", '{"text": "Hello"}') == [TextChunk("Hello")]
+def test_only_content_is_text_not_the_older_text_key():
+    # The backend writes only ``content`` (``docs/openapi.yaml``); ``text`` was an
+    # older backend's name and is not read any more.
+    assert parse_frame("message", '{"text": "Hello"}') == [Working()]
+    assert parse_frame(None, '{"text": "a", "content": "b"}') == [TextChunk("b")]
 
 
-def test_both_keys_in_one_frame_give_both_pieces_in_order():
-    assert parse_frame(None, '{"text": "a", "content": "b"}') == [
-        TextChunk("a"),
-        TextChunk("b"),
-    ]
+@pytest.mark.parametrize("data", ['{"content": 1}', '{"content": null}'])
+def test_content_that_is_not_a_string_is_not_shown(data):
+    assert parse_frame(None, data) == [Working()]
 
 
 def test_a_json_string_is_text():
@@ -93,16 +94,19 @@ def test_an_empty_sources_frame_is_working():
     assert parse_frame("sources", "[]") == [Working()]
 
 
-def test_an_older_sources_object_gives_the_lists_it_holds():
-    data = '{"facts": [{"title": "f"}], "chunks": [{"title": "c"}], "other": [1]}'
+def test_an_older_sources_object_is_not_read():
+    # The contract has only an array; ``facts``/``chunks``/``sources`` in an object
+    # were an older backend's shape.
+    data = '{"facts": [{"title": "f"}], "chunks": [{"title": "c"}], "sources": [1]}'
 
-    assert parse_frame("sources", data) == [Sources([{"title": "f"}, {"title": "c"}])]
+    assert parse_frame("sources", data) == [Working()]
 
 
-def test_sources_inside_a_data_frame_come_after_its_text():
+def test_sources_inside_a_data_frame_are_not_read():
+    # Sources come only as ``event: sources``.
     data = '{"content": "Hi", "sources": [{"title": "s"}]}'
 
-    assert parse_frame(None, data) == [TextChunk("Hi"), Sources([{"title": "s"}])]
+    assert parse_frame(None, data) == [TextChunk("Hi")]
 
 
 @pytest.mark.parametrize("data", ['"text"', "5", "not json"])

@@ -35,13 +35,6 @@ from api.errors import StreamError
 
 logger = logging.getLogger(__name__)
 
-# The keys older backends put the passages under in a frame that was not
-# ``event: sources`` (the contract has only ``event: sources`` with an array).
-_SOURCE_KEYS = ("facts", "chunks", "sources")
-# The keys of a data frame that hold a piece of the answer: ``content`` is the
-# contract, ``text`` the older name.
-_TEXT_KEYS = ("text", "content")
-
 
 @dataclass(frozen=True)
 class TextChunk:
@@ -134,20 +127,6 @@ def _stream_error_text(data: str) -> str:
     return data
 
 
-def _source_lists(data: Any) -> list[Any]:
-    """The passages of a sources frame: the array, or the lists of an older object."""
-    if isinstance(data, list):
-        return data
-    if isinstance(data, dict):
-        return [
-            item
-            for key in _SOURCE_KEYS
-            if isinstance(data.get(key), list)
-            for item in data[key]
-        ]
-    return []
-
-
 def _sources_frame(data: str) -> list[StreamEvent]:
     try:
         parsed = json.loads(data)
@@ -156,8 +135,10 @@ def _sources_frame(data: str) -> list[StreamEvent]:
             "Could not decode the sources frame (%d characters): %s", len(data), e
         )
         return [Working()]
-    items = _source_lists(parsed)
-    return [Sources(items)] if items else [Working()]
+    # The contract: a JSON array of ``SourceInfo``; ``[]`` when there are none.
+    if isinstance(parsed, list) and parsed:
+        return [Sources(parsed)]
+    return [Working()]
 
 
 def _model_frame(data: str) -> list[StreamEvent]:
@@ -236,12 +217,10 @@ def _data_frame(data: str) -> list[StreamEvent]:
     if "error" in chunk:
         raise StreamError(str(chunk["error"] or "Unknown error"))
 
-    events: list[StreamEvent] = [
-        TextChunk(chunk[key]) for key in _TEXT_KEYS if isinstance(chunk.get(key), str)
-    ]
-    if sources := _source_lists(chunk):
-        events.append(Sources(sources))
-    return events or [Working()]
+    # The contract: ``{"content": "..."}``; anything else (``reasoning_content``)
+    # is not shown, yet says the backend is alive.
+    content = chunk.get("content")
+    return [TextChunk(content)] if isinstance(content, str) else [Working()]
 
 
 def parse_frame(event: str | None, data: str) -> list[StreamEvent]:
