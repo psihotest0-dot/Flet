@@ -339,7 +339,7 @@ async def test_a_failed_load_says_so_and_keeps_what_it_showed(mock_page, error):
 
     await view.load()
 
-    assert "Неуспешно зареждане на сметките" in view.notice.value
+    assert "Грешка при зареждане на сметките" in view.notice.value
     assert "Стадтверке · ток" in all_texts(view)
 
 

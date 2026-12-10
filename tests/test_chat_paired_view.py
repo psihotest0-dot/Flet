@@ -192,7 +192,7 @@ async def test_when_the_settings_cannot_be_saved_the_list_stays_as_it_was(
         await view.load_paired_sessions()
 
     snackbar.assert_called_once()
-    assert "Неуспешно запазване" in snackbar.call_args.args[1]
+    assert "Грешка при запазване" in snackbar.call_args.args[1]
     assert dropdown_keys(view) == [CHAT_1]
     assert TG not in [c.id for c in normalize_chat_sessions(view.settings)]
 

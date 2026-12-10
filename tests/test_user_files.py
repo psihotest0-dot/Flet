@@ -326,7 +326,7 @@ async def test_a_failed_load_says_so_and_keeps_the_list(mock_page, error):
     await view.load()
 
     assert view.notice.visible is True
-    assert "Неуспешно зареждане" in view.notice.value
+    assert "Грешка при зареждане" in view.notice.value
     assert tile_names(view) == ["списък за пазаруване.txt", "plan.md"]
     assert view.progress.visible is False
 
@@ -908,5 +908,5 @@ async def test_a_failed_save_in_the_library_is_an_error(
 
     await view.add_to_library(UserFileInfo(name="a.md"))
 
-    assert snackbars.call_args.args[1].startswith("Неуспешно запазване в библиотеката")
+    assert snackbars.call_args.args[1].startswith("Грешка при запазване в библиотеката")
     api_client.list_user_files.assert_not_awaited()

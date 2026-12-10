@@ -117,7 +117,7 @@ class ReadTab(ft.Container):
                     self._show_notice(self.OLD_BACKEND_TEXT)
                 else:
                     logger.error("Failed to load %s: %s", type(self).__name__, ex)
-                    self._show_notice(f"Неуспешно зареждане {self.WHAT}.")
+                    self._show_notice(f"Грешка при зареждане {self.WHAT}.")
             return
         except Exception as ex:
             logger.error(
@@ -128,7 +128,7 @@ class ReadTab(ft.Container):
             )
             if sequence == self._load_seq:
                 self._show_notice(
-                    f"Неуспешно зареждане {self.WHAT}: {error_detail(ex)}"
+                    f"Грешка при зареждане {self.WHAT}: {error_detail(ex)}"
                 )
             return
         finally:

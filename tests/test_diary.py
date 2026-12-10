@@ -224,7 +224,7 @@ async def test_a_failed_load_says_so_and_keeps_the_entries(mock_page, error):
     await view.load()
 
     assert view.notice.visible is True
-    assert "Неуспешно зареждане на дневника" in view.notice.value
+    assert "Грешка при зареждане на дневника" in view.notice.value
     assert len(card_texts(view)) == 1
     assert view.progress.visible is False
 

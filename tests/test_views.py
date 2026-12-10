@@ -281,7 +281,7 @@ async def test_new_chat_warns_when_the_settings_cannot_be_saved(chat_view):
         await chat_view.on_new_chat_click(None)
 
     snackbar.assert_called_once()
-    assert "Неуспешно запазване" in snackbar.call_args.args[1]
+    assert "Грешка при запазване" in snackbar.call_args.args[1]
 
 
 @pytest.mark.asyncio
@@ -1597,7 +1597,7 @@ async def test_new_file_and_duplicate_are_reported_together_with_errors(
         await view.upload_files(_picked(tmp_path, "a.pdf", "b.pdf"))
 
     message = snackbar.call_args.args[1]
-    assert "Неуспешно качване: b.pdf: над позволения от бекенда размер" in message
+    assert "Грешка при качване: b.pdf: над позволения от бекенда размер" in message
     assert "Файлът вече е качен: a.pdf" in message
     assert snackbar.call_args.kwargs.get("success") is False
 
@@ -2497,7 +2497,7 @@ async def test_new_memory_is_checked_against_the_backend_byte_limit(
             "content must be at most 32000 characters",
         ),
         (httpx.ConnectError("refused"), "Бекендът не е достъпен."),
-        (RuntimeError("boom"), "Неуспешно запазване на спомена."),
+        (RuntimeError("boom"), "Грешка при запазване на спомена."),
     ],
     ids=["duplicate", "rejected", "unreachable", "unexpected"],
 )

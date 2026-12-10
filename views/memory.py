@@ -506,7 +506,7 @@ class MemoryView(ft.Container):
             memories = await self.api_client.list_memories(status=status)
         except Exception as e:
             logger.error("Failed to load memories: %s", e, exc_info=is_unexpected(e))
-            show_snackbar(self.page_ref, "Неуспешно зареждане на спомените.")
+            show_snackbar(self.page_ref, "Грешка при зареждане на спомените.")
             return
         finally:
             if sequence == self._load_seq:
@@ -680,7 +680,7 @@ class MemoryView(ft.Container):
             self._show_new_error(
                 "Бекендът не е достъпен."
                 if isinstance(ex, httpx.TransportError)
-                else "Неуспешно запазване на спомена."
+                else "Грешка при запазване на спомена."
             )
             return
         finally:

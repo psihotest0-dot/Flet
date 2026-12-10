@@ -138,13 +138,13 @@ class DiaryView(ft.Container):
                     self._show_notice(OLD_BACKEND_TEXT)
                 else:
                     logger.error("Failed to load the diary: %s", ex)
-                    self._show_notice("Неуспешно зареждане на дневника.")
+                    self._show_notice("Грешка при зареждане на дневника.")
             return
         except Exception as ex:
             logger.error("Failed to load the diary: %s", ex, exc_info=is_unexpected(ex))
             if sequence == self._load_seq:
                 self._show_notice(
-                    f"Неуспешно зареждане на дневника: {error_detail(ex)}"
+                    f"Грешка при зареждане на дневника: {error_detail(ex)}"
                 )
             return
         finally:

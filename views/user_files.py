@@ -70,7 +70,7 @@ def library_error_text(ex: APIError) -> str:
         return "Файлът е по-голям от това, което библиотеката приема."
     if ex.status == 503:
         return "Библиотеката не е достъпна от файловете."
-    return f"Грешка при запазване в библиотеката: {ex}"
+    return f"Грешка при запазване в библиотеката: {error_detail(ex)}"
 
 
 def file_subtitle(info: UserFileInfo) -> str:
@@ -163,7 +163,7 @@ class UserFilesView(ft.Container):
                     self._show_disabled()
                 else:
                     logger.error("Failed to load the assistant's files: %s", ex)
-                    self._show_notice("Неуспешно зареждане на файловете.")
+                    self._show_notice("Грешка при зареждане на файловете.")
             return
         except Exception as ex:
             logger.error(
@@ -173,7 +173,7 @@ class UserFilesView(ft.Container):
             )
             if sequence == self._load_seq:
                 self._show_notice(
-                    f"Неуспешно зареждане на файловете: {error_detail(ex)}"
+                    f"Грешка при зареждане на файловете: {error_detail(ex)}"
                 )
             return
         finally:
@@ -276,7 +276,7 @@ class UserFilesView(ft.Container):
                 self.page_ref,
                 "Файлът вече го няма."
                 if ex.status == 404
-                else f"Грешка при отваряне на файла: {ex}",
+                else f"Грешка при отваряне на файла: {error_detail(ex)}",
             )
             if ex.status == 404:
                 await self.load()
@@ -288,7 +288,7 @@ class UserFilesView(ft.Container):
                 exc_info=is_unexpected(ex),
             )
             show_snackbar(
-                self.page_ref, f"Неуспешно отваряне на файла: {error_detail(ex)}"
+                self.page_ref, f"Грешка при отваряне на файла: {error_detail(ex)}"
             )
             return
         self._show_text_dialog(info.name, current.content)
@@ -311,7 +311,8 @@ class UserFilesView(ft.Container):
                     if ex.status != 404:
                         logger.error("Failed to open a previous version: %s", ex)
                         show_snackbar(
-                            self.page_ref, f"Грешка при отваряне на версията: {ex}"
+                            self.page_ref,
+                            f"Грешка при отваряне на версията: {error_detail(ex)}",
                         )
                         return
                     show_snackbar(self.page_ref, NO_PREVIOUS_TEXT)
@@ -324,7 +325,7 @@ class UserFilesView(ft.Container):
                     )
                     show_snackbar(
                         self.page_ref,
-                        f"Неуспешно отваряне на версията: {error_detail(ex)}",
+                        f"Грешка при отваряне на версията: {error_detail(ex)}",
                     )
                     return
                 state["previous"] = True
@@ -394,7 +395,7 @@ class UserFilesView(ft.Container):
             )
             show_snackbar(
                 self.page_ref,
-                f"Неуспешно запазване в библиотеката: {error_detail(ex)}",
+                f"Грешка при запазване в библиотеката: {error_detail(ex)}",
             )
             return
         if result.duplicate:

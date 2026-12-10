@@ -333,7 +333,7 @@ class FilesView(PollingTab, ft.Container):
         except Exception as e:
             logger.error("Failed to load files: %s", e, exc_info=is_unexpected(e))
             if sequence == self._load_seq:
-                show_snackbar(self.page_ref, "Неуспешно зареждане на файловете.")
+                show_snackbar(self.page_ref, "Грешка при зареждане на файловете.")
             return
         if sequence != self._load_seq:
             return
@@ -554,7 +554,7 @@ class FilesView(PollingTab, ft.Container):
         # replaces the previous one, so errors and duplicates share it.
         notes = []
         if errors:
-            notes.append("Неуспешно качване: " + "; ".join(errors))
+            notes.append("Грешка при качване: " + "; ".join(errors))
         if duplicates:
             notes.append("Файлът вече е качен: " + ", ".join(duplicates))
         if notes:

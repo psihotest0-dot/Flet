@@ -139,7 +139,7 @@ async def open_url(page: ft.Page | None, url: str) -> bool:
 TOO_LARGE_TEXT = "над позволения от бекенда размер"
 
 # What a snackbar says when ``save_settings`` returned ``False`` (main and the chat).
-SETTINGS_NOT_SAVED_TEXT = "Неуспешно запазване на настройките."
+SETTINGS_NOT_SAVED_TEXT = "Грешка при запазване на настройките."
 
 # What a copy button says when ``copy_text`` returned ``False``.
 COPY_FAILED_TEXT = "Не успях да копирам."

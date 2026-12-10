@@ -291,7 +291,7 @@ def test_a_failed_save_leaves_the_address_and_the_name_as_they_were(
         settings_dialog_spy["on_save"]("http://127.0.0.1:9000", "Мария")
 
     snackbar.assert_called_once()
-    assert "Неуспешно" in snackbar.call_args.args[1]
+    assert "Грешка при" in snackbar.call_args.args[1]
     # What the app holds is what is on the disk, and the client still goes to
     # the old address.
     assert chat_view.settings.base_url == "http://localhost:8080"
@@ -963,7 +963,7 @@ def test_a_theme_that_could_not_be_saved_is_not_switched_to(
         toggle_button(mock_page).on_click(None)
 
     snackbar.assert_called_once()
-    assert "Неуспешно" in snackbar.call_args.args[1]
+    assert "Грешка при" in snackbar.call_args.args[1]
     assert mock_page.theme_mode == ft.ThemeMode.DARK
     assert tab_view(tabs, 0).settings.theme == "dark"
     assert toggle_button(mock_page).icon == ft.Icons.LIGHT_MODE
