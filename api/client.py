@@ -45,6 +45,7 @@ from api.models import (
     Rule,
     SessionBook,
     SessionBookResponse,
+    StandingReminderResult,
     SystemStatus,
     TaskPlan,
     TelegramSession,
@@ -642,6 +643,38 @@ class APIClient:
         _raise_for_status(response)
         # The id only: the text of a reminder is the user's own.
         logger.info("Reminder %s cancelled.", reminder_id)
+
+    async def list_removed_reminders(self) -> list[Reminder]:
+        """The reminders taken away in the last 30 days that can still come, the
+        newest change first (for "Върни", Ф2). An older backend answers 404."""
+        response = await self._get("/v1/reminders/removed")
+        return [Reminder(**item) for item in response.json()]
+
+    async def restore_reminder(self, reminder_id: int) -> None:
+        """Bring back a reminder taken away, as "върни напомнянето" in the chat does.
+        A 404: it was never taken away, or its time has passed."""
+        response = await self.client.post(f"/v1/reminders/{int(reminder_id)}/restore")
+        _raise_for_status(response)
+        logger.info("Reminder %s restored.", reminder_id)
+
+    async def set_standing_reminder(
+        self, standing_id: int, on: bool
+    ) -> StandingReminderResult:
+        """Turn the reminder of a standing bill on or off (the switch of "Сметки", Ф2):
+        what "<име> без напомняне" does in the chat after the yes."""
+        response = await self.client.post(
+            f"/v1/bills/standing/{int(standing_id)}/reminder", json={"on": bool(on)}
+        )
+        _raise_for_status(response)
+        result = StandingReminderResult(**response.json())
+        # The id only: the name of a bill is the user's own.
+        logger.info(
+            "Standing bill %s reminder %s (changed: %s).",
+            standing_id,
+            "on" if on else "off",
+            result.changed,
+        )
+        return result
 
     async def system_status(self) -> SystemStatus:
         """The state of the system: the backend runs its checks at once (4 s at most)."""

@@ -321,6 +321,18 @@ class StandingBill(BaseModel):
     payment: str = ""
     payment_name: str = ""
     summary: str = ""
+    # Its payments have a reminder (the switch of the tab, Ф2); ``remind_when`` says
+    # when: "напомням в 09:00 ден преди всяко плащане".
+    reminds: bool = False
+    remind_when: str = ""
+
+
+class StandingReminderResult(BaseModel):
+    """``POST /v1/bills/standing/{id}/reminder``: what was done, in words; ``changed``
+    is false when the reminder was so already."""
+
+    message: str = ""
+    changed: bool = False
 
 
 class Bills(BaseModel):

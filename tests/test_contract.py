@@ -64,6 +64,7 @@ from api.models import (
     Proposal,
     Rule,
     SessionBook,
+    StandingBill,
     TelegramSession,
     TelegramSessionList,
     UserFile,
@@ -210,6 +211,12 @@ CASES = [
     case("list_bills", "plain", lambda c, d: c.list_bills()),
     case("list_reminders", "plain", lambda c, d: c.list_reminders()),
     case("cancel_reminder", "plain", lambda c, d: c.cancel_reminder(7)),
+    case("list_removed_reminders", "plain", lambda c, d: c.list_removed_reminders()),
+    case("restore_reminder", "plain", lambda c, d: c.restore_reminder(7)),
+    case("set_standing_reminder", "on", lambda c, d: c.set_standing_reminder(9, True)),
+    case(
+        "set_standing_reminder", "off", lambda c, d: c.set_standing_reminder(9, False)
+    ),
     case("system_status", "plain", lambda c, d: c.system_status()),
     case("list_oracle_decisions", "newest", lambda c, d: c.list_oracle_decisions()),
     case(
@@ -358,6 +365,7 @@ PAIRS = [
     (OracleDecisionPage, "OracleDecisionList"),
     (IngestedFile, "IngestedFile"),
     (ChatAttachment, "ChatAttachment"),
+    (StandingBill, "StandingBill"),
 ]
 PAIR_IDS = [f"{model.__name__}-{schema}" for model, schema in PAIRS]
 

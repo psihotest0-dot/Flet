@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock
@@ -13,7 +14,15 @@ import respx
 
 from api.client import APIClient
 from api.errors import APIError
-from api.models import Bill, Bills, Reminder, StatusCheck, SystemStatus
+from api.models import (
+    Bill,
+    Bills,
+    Reminder,
+    StandingBill,
+    StandingReminderResult,
+    StatusCheck,
+    SystemStatus,
+)
 from views import bills as bills_module
 from views import reminders as reminders_module
 from views import ui_utils as ui_utils_module
@@ -21,22 +30,28 @@ from views.bills import (
     EMPTY_TEXT as BILLS_EMPTY,
 )
 from views.bills import (
-    OLD_BACKEND_TEXT as BILLS_OLD,
-)
-from views.bills import (
+    GONE_TEXT,
+    SWITCH_LABEL,
     TRUNCATED_TEXT,
     BillsView,
     count_line,
     dates_line,
     to_pay,
 )
-from views.reminders import (
-    EMPTY_TEXT as REMINDERS_EMPTY,
+from views.bills import (
+    OLD_BACKEND_TEXT as BILLS_OLD,
 )
 from views.reminders import (
+    CANCELLED_TEXT,
+    NOT_RESTORED_TEXT,
+    REMOVED_ABOUT,
+    RESTORED_TEXT,
     RemindersView,
     reminders_label,
     when_line,
+)
+from views.reminders import (
+    EMPTY_TEXT as REMINDERS_EMPTY,
 )
 from views.system_status import (
     ALL_OK_TEXT,
@@ -174,6 +189,49 @@ async def test_the_reminders_are_read_and_one_is_cancelled_by_its_id(client, cap
 async def test_a_reminder_id_is_a_number(client):
     with pytest.raises((ValueError, TypeError)):
         await client.cancel_reminder("../diary/1")  # type: ignore[arg-type]
+    with pytest.raises((ValueError, TypeError)):
+        await client.restore_reminder("../diary/1")  # type: ignore[arg-type]
+    with pytest.raises((ValueError, TypeError)):
+        await client.set_standing_reminder("../x", True)  # type: ignore[arg-type]
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_the_removed_reminders_are_read_and_one_comes_back(client, caplog):
+    respx.get(f"{BASE}/v1/reminders/removed").mock(
+        return_value=httpx.Response(200, json=[REMINDER])
+    )
+    route = respx.post(f"{BASE}/v1/reminders/7/restore").mock(
+        return_value=httpx.Response(204)
+    )
+    caplog.set_level(logging.INFO, logger="api.client")
+
+    removed = await client.list_removed_reminders()
+    await client.restore_reminder(7)
+
+    assert [r.id for r in removed] == [7]
+    assert route.calls.last.request.headers["X-User-ID"] == USER_ID
+    assert "Reminder 7 restored" in caplog.text
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_the_switch_of_a_standing_bill_sends_on_or_off(client, caplog):
+    route = respx.post(f"{BASE}/v1/bills/standing/9/reminder").mock(
+        return_value=httpx.Response(
+            200, json={"message": "Нетфликс вече е без напомняне.", "changed": True}
+        )
+    )
+    caplog.set_level(logging.INFO, logger="api.client")
+
+    result = await client.set_standing_reminder(9, False)
+
+    assert json.loads(route.calls.last.request.content) == {"on": False}
+    assert route.calls.last.request.headers["X-User-ID"] == USER_ID
+    assert result.changed is True
+    assert result.message == "Нетфликс вече е без напомняне."
+    assert "Standing bill 9 reminder off" in caplog.text
+    assert "Нетфликс" not in caplog.text, "the name is the user's own"
 
 
 @respx.mock
@@ -371,12 +429,114 @@ async def test_a_load_that_was_overtaken_does_not_overwrite_the_newer_one(mock_p
     assert view.list_column.controls == []
 
 
-def reminders_api(items=None):
+def switch_of(view) -> ft.Switch:
+    """The switch of the first standing bill shown."""
+    found = []
+
+    def walk(control):
+        if isinstance(control, ft.Switch):
+            found.append(control)
+        for attr in ("content", "controls"):
+            child = getattr(control, attr, None)
+            for c in child if isinstance(child, list) else [child]:
+                if isinstance(c, ft.Control):
+                    walk(c)
+
+    for control in view.list_column.controls:
+        walk(control)
+    return found[0]
+
+
+REMINDING = {
+    **STANDING,
+    "reminds": True,
+    "remind_when": "напомням в 09:00 ден преди всяко плащане",
+}
+
+
+@pytest.mark.asyncio
+async def test_a_standing_bill_shows_its_reminder_on_a_switch(mock_page):
+    view = BillsView(mock_page, bills_api({"standing": [REMINDING]}))
+    await view.load()
+
+    switch = switch_of(view)
+    assert switch.label == SWITCH_LABEL
+    assert switch.value is True
+    assert "напомням в 09:00 ден преди всяко плащане" in all_texts(view)
+
+    switch.on_change(MagicMock(control=MagicMock(value=False)))
+
+    task, standing, on = mock_page.run_task.call_args.args
+    assert task == view.set_reminder
+    assert (standing.id, on) == (9, False)
+
+
+@pytest.mark.asyncio
+async def test_a_switch_that_is_off_says_no_time(mock_page):
+    view = BillsView(mock_page, bills_api({"standing": [STANDING]}))
+    await view.load()
+
+    assert switch_of(view).value is False
+    assert not any(t.startswith("напомням") for t in all_texts(view))
+
+
+@pytest.fixture
+def bill_snackbars(monkeypatch):
+    shown = MagicMock()
+    monkeypatch.setattr(bills_module, "show_snackbar", shown)
+    return shown
+
+
+@pytest.mark.asyncio
+async def test_switching_says_what_was_done_and_loads_again(mock_page, bill_snackbars):
+    api_client = bills_api({"standing": [STANDING]})
+    api_client.set_standing_reminder = AsyncMock(
+        return_value=StandingReminderResult(message="Готово.", changed=True)
+    )
+    view = BillsView(mock_page, api_client)
+
+    await view.set_reminder(StandingBill(**STANDING), True)
+
+    api_client.set_standing_reminder.assert_awaited_once_with(9, True)
+    assert bill_snackbars.call_args.args[1] == "Готово."
+    assert bill_snackbars.call_args.kwargs == {"success": True}
+    api_client.list_bills.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (APIError(404, "not found"), GONE_TEXT),
+        (APIError(500, "boom"), "Грешка при напомнянето"),
+        (httpx.ConnectError("x"), "Грешка при напомнянето"),
+    ],
+)
+async def test_a_failed_switch_says_why_and_shows_what_the_backend_has(
+    mock_page, bill_snackbars, error, said
+):
+    api_client = bills_api({"standing": [STANDING]})
+    api_client.set_standing_reminder = AsyncMock(side_effect=error)
+    view = BillsView(mock_page, api_client)
+
+    await view.set_reminder(StandingBill(**STANDING), True)
+
+    assert bill_snackbars.call_args.args[1].startswith(said)
+    assert "success" not in bill_snackbars.call_args.kwargs
+    # Read again, so the switch goes back to what is true.
+    api_client.list_bills.assert_awaited_once()
+
+
+def reminders_api(items=None, removed=None):
     api_client = MagicMock(spec=APIClient)
     api_client.list_reminders = AsyncMock(
         return_value=[Reminder(**r) for r in (items or [])]
     )
     api_client.cancel_reminder = AsyncMock()
+    api_client.list_removed_reminders = AsyncMock(
+        return_value=[Reminder(**r) for r in (removed or [])]
+    )
+    api_client.restore_reminder = AsyncMock()
     return api_client
 
 
@@ -434,7 +594,24 @@ async def test_cancelling_asks_first_and_then_loads_again(
     assert "„да платя тока“" in confirm.call_args.args[2]
     api_client.cancel_reminder.assert_awaited_once_with(7)
     api_client.list_reminders.assert_awaited_once()
-    assert snackbars.call_args.kwargs == {"success": True}
+    assert_undo_offered(mock_page, view, 7)
+    snackbars.assert_not_called()
+
+
+def assert_undo_offered(mock_page, view, reminder_id):
+    """The snackbar after a removal says so and offers "Отмени" for 10 seconds;
+    "Отмени" brings that reminder back."""
+    bar = mock_page.show_dialog.call_args.args[0]
+    assert isinstance(bar, ft.SnackBar)
+    assert bar.content.value == CANCELLED_TEXT
+    assert bar.action.label == "Отмени"
+    assert bar.duration == ft.Duration(seconds=10)
+
+    mock_page.run_task.reset_mock()
+    bar.action.on_click(None)
+    task, reminder = mock_page.run_task.call_args.args
+    assert task == view.restore_reminder
+    assert reminder.id == reminder_id
 
 
 @pytest.mark.asyncio
@@ -483,7 +660,97 @@ async def test_a_reminder_gone_already_is_not_an_error(
     await view.cancel_reminder(Reminder(**REMINDER))
 
     api_client.list_reminders.assert_awaited_once()
+    # Taken away from another place, it can still come back from here.
+    assert_undo_offered(mock_page, view, 7)
+    snackbars.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_removed_ones_are_under_the_list_with_a_way_back(mock_page):
+    removed = {**REMINDER, "id": 11, "text": "да се обадя"}
+    view = RemindersView(mock_page, reminders_api([REMINDER], removed=[removed]))
+
+    await view.load()
+
+    assert all_texts(view) == [
+        "да платя тока",
+        "Следващото: утре, сряда, 25.11.2026, в 09:00",
+        "Махнати (1)",
+        REMOVED_ABOUT,
+        "да се обадя",
+        "Следващото: утре, сряда, 25.11.2026, в 09:00",
+    ]
+    assert view.count.value == "1 напомняне", "the removed ones are not counted"
+
+    row = view.list_column.controls[-1].content.controls[0]
+    row.controls[1].on_click(None)
+    task, reminder = mock_page.run_task.call_args.args
+    assert task == view.restore_reminder
+    assert reminder.id == 11
+
+
+@pytest.mark.asyncio
+async def test_with_none_active_the_removed_ones_still_show(mock_page):
+    view = RemindersView(mock_page, reminders_api([], removed=[REMINDER]))
+
+    await view.load()
+
+    assert all_texts(view)[:2] == [REMINDERS_EMPTY, "Махнати (1)"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [APIError(404, "not found"), APIError(500, "boom"), httpx.ConnectError("x")],
+)
+async def test_without_the_removed_list_the_tab_shows_the_rest(mock_page, error):
+    api_client = reminders_api([REMINDER])
+    api_client.list_removed_reminders = AsyncMock(side_effect=error)
+    view = RemindersView(mock_page, api_client)
+
+    await view.load()
+
+    assert all_texts(view) == [
+        "да платя тока",
+        "Следващото: утре, сряда, 25.11.2026, в 09:00",
+    ]
+    assert view.notice.visible is False
+
+
+@pytest.mark.asyncio
+async def test_a_restore_says_so_and_loads_again(mock_page, snackbars):
+    api_client = reminders_api()
+    view = RemindersView(mock_page, api_client)
+
+    await view.restore_reminder(Reminder(**REMINDER))
+
+    api_client.restore_reminder.assert_awaited_once_with(7)
+    assert snackbars.call_args.args[1] == RESTORED_TEXT
     assert snackbars.call_args.kwargs == {"success": True}
+    api_client.list_reminders.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (APIError(404, "not found"), NOT_RESTORED_TEXT),
+        (APIError(500, "boom"), "Грешка при връщане на напомнянето"),
+        (httpx.ConnectError("x"), "Грешка при връщане на напомнянето"),
+    ],
+)
+async def test_a_reminder_that_cannot_come_back_says_why(
+    mock_page, snackbars, error, said
+):
+    api_client = reminders_api()
+    api_client.restore_reminder = AsyncMock(side_effect=error)
+    view = RemindersView(mock_page, api_client)
+
+    await view.restore_reminder(Reminder(**REMINDER))
+
+    assert snackbars.call_args.args[1].startswith(said)
+    assert "success" not in snackbars.call_args.kwargs
+    api_client.list_reminders.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -542,11 +809,14 @@ async def test_flet_accepts_the_three_tabs_and_their_cards():
     api_client.list_bills = AsyncMock(
         return_value=Bills(
             bills=[Bill(**UNPAID_LATER), Bill(**DEBIT)],
-            standing=[STANDING],
+            standing=[STANDING, REMINDING],
             truncated=True,
         )
     )
     api_client.list_reminders = AsyncMock(return_value=[Reminder(**REMINDER)])
+    api_client.list_removed_reminders = AsyncMock(
+        return_value=[Reminder(**{**REMINDER, "id": 11})]
+    )
     api_client.system_status = AsyncMock(return_value=SystemStatus(**STATUS))
 
     for view_class in (BillsView, RemindersView, SystemStatusView):
