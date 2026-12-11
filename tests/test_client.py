@@ -963,7 +963,13 @@ async def test_a_chat_request_asks_to_be_told_that_it_waits(client):
 
     for route in (stream, regenerate):
         sent = json.loads(route.calls.last.request.content)
-        for ask in ("queue_events", "plan_events", "status_events", "replace_events"):
+        for ask in (
+            "queue_events",
+            "plan_events",
+            "status_events",
+            "replace_events",
+            "yes_events",
+        ):
             assert sent[ask] is True, ask
 
 
@@ -1346,6 +1352,7 @@ def _sse_response(*frames: bytes) -> httpx.Response:
                 "plan_events": True,
                 "status_events": True,
                 "replace_events": True,
+                "yes_events": True,
             },
         ),
         (
@@ -1358,6 +1365,7 @@ def _sse_response(*frames: bytes) -> httpx.Response:
                 "plan_events": True,
                 "status_events": True,
                 "replace_events": True,
+                "yes_events": True,
             },
         ),
     ],

@@ -71,6 +71,7 @@ from api.models import (
     UserFileList,
 )
 from api.stream import (
+    AwaitsYes,
     ModelUsed,
     Proposals,
     Queued,
@@ -296,6 +297,7 @@ async def test_the_frames_the_contract_describes_become_events():
         ("model", who),
         ("replace", {"content": "Дунав е граница."}),
         ("plan", {"remembered": ["почива на дивана"]}),
+        ("awaits_yes", {"awaits_yes": True}),
         (None, "[DONE]"),
     )
 
@@ -319,6 +321,7 @@ async def test_the_frames_the_contract_describes_become_events():
         ModelUsed(who),
         Replace("Дунав е граница."),
         Remembered(["почива на дивана"]),
+        AwaitsYes(),
     ]
     assert Proposal(**proposal).id == proposal["id"]
 

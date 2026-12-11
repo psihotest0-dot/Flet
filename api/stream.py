@@ -16,6 +16,9 @@ into typed events, so that the chat never has to tell a dict from a string:
 * :class:`Replace` - the answer as it is stored, to show in place of all the text of the
   turn: the turn was asked again after its first answer had streamed (only for a request
   that asked for it, ``replace_events``; an older client would have added it as text);
+* :class:`AwaitsYes` - the answer closes with a question of the server that waits for
+  "да" or "не", for the two buttons under it (only for a request that asked for it,
+  ``yes_events``; the rule is the backend's, the client has no second one);
 * :class:`Working` - a frame with nothing to show (the model's reasoning, which
   clients hide): the backend is alive, and that is all it says.
 
@@ -99,6 +102,11 @@ class Replace:
     text: str
 
 
+@dataclass(frozen=True)
+class AwaitsYes:
+    """The answer waits for "да" or "не" (a bill, a reminder, a task, a memory to forget)."""
+
+
 StreamEvent = (
     TextChunk
     | Sources
@@ -109,6 +117,7 @@ StreamEvent = (
     | Remembered
     | Status
     | Replace
+    | AwaitsYes
 )
 
 
@@ -190,6 +199,19 @@ def _replace_frame(data: str) -> list[StreamEvent]:
     return [Replace(text)]
 
 
+def _awaits_yes_frame(data: str) -> list[StreamEvent]:
+    # ``{"awaits_yes": true}``; anything else asks for no buttons (a button sends "да",
+    # so only the frame as the contract writes it may put one on the screen).
+    try:
+        parsed = json.loads(data)
+    except json.JSONDecodeError:
+        logger.error("Could not read the awaits_yes frame (%d characters)", len(data))
+        return []
+    if isinstance(parsed, dict) and parsed.get("awaits_yes") is True:
+        return [AwaitsYes()]
+    return []
+
+
 def _proposals_frame(data: str) -> list[StreamEvent]:
     try:
         proposals = json.loads(data)
@@ -246,4 +268,6 @@ def parse_frame(event: str | None, data: str) -> list[StreamEvent]:
         return _status_frame(data)
     if event == "replace":
         return _replace_frame(data)
+    if event == "awaits_yes":
+        return _awaits_yes_frame(data)
     return _data_frame(data)

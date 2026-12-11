@@ -6,6 +6,7 @@ import pytest
 
 from api.errors import StreamError
 from api.stream import (
+    AwaitsYes,
     ModelUsed,
     Proposals,
     Queued,
@@ -196,3 +197,35 @@ def test_a_replace_frame_this_client_cannot_read_gives_nothing(data, caplog):
     # Only its size: the text of an answer never reaches the log.
     assert caplog.records
     assert data not in caplog.text
+
+
+def test_an_awaits_yes_frame_asks_for_the_buttons():
+    assert parse_frame("awaits_yes", '{"awaits_yes": true}') == [AwaitsYes()]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        '{"awaits_yes": false}',
+        '{"awaits_yes": "true"}',
+        '{"awaits_yes": 1}',
+        "{}",
+        "[]",
+    ],
+)
+def test_an_awaits_yes_frame_not_as_the_contract_writes_it_asks_for_nothing(data):
+    # A button sends "да": only the frame as written may put one on the screen.
+    assert parse_frame("awaits_yes", data) == []
+
+
+def test_an_awaits_yes_frame_that_is_not_json_is_logged_by_size_only(caplog):
+    with caplog.at_level(logging.ERROR, logger="api.stream"):
+        assert parse_frame("awaits_yes", "not json") == []
+
+    assert caplog.records
+    assert "not json" not in caplog.text
+
+
+def test_data_with_awaits_yes_but_no_event_name_is_not_the_frame():
+    # A frame without the name is the answer's: it never asks for buttons.
+    assert parse_frame(None, '{"awaits_yes": true}') == [Working()]

@@ -8,6 +8,7 @@ is drawn (P20); the sources panel gets its strings from ``views.sources``.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 import flet as ft
@@ -42,6 +43,10 @@ STOPPED_NOTE = (
 )
 # Before the memories a planned answer used (``remembered`` of the backend).
 REMEMBERED_PREFIX = "Лили си спомни: "
+# The buttons under an answer that waits for "да" or "не" (``event: awaits_yes``, Ф1),
+# and exactly what each sends as the next message: the words the server waits for.
+YES_BUTTON, YES_WORD = "Да", "да"
+NO_BUTTON, NO_WORD = "Не", "не"
 
 
 class ChatMessage(ft.Column):
@@ -58,8 +63,11 @@ class ChatMessage(ft.Column):
         user_name: str = DEFAULT_DISPLAY_NAME,
         created_at: datetime | None = None,
         remembered: list[str] | None = None,
+        on_answer: Callable[[ChatMessage, str], Awaitable[None]] | None = None,
     ):
         super().__init__()
+        # What a "Да" / "Не" button under this answer does: ``on_answer(self, word)``.
+        self.on_answer = on_answer
         self.role = role
         # When the message was written; ``None`` when that is not known (it is then
         # not shown, rather than guessed).
@@ -177,6 +185,13 @@ class ChatMessage(ft.Column):
         self.stopped_note = ft.Text(
             STOPPED_NOTE, size=11, color=theme.MUTED, visible=False
         )
+        # "Да" / "Не" under an answer that waits for one of them; shown only when the
+        # stream says so, never for a message read from the history (it keeps no flag).
+        self.yes_btn = ft.Button(
+            YES_BUTTON, icon=ft.Icons.CHECK, on_click=self._answer_yes
+        )
+        self.no_btn = ft.OutlinedButton(NO_BUTTON, on_click=self._answer_no)
+        self.yes_row = ft.Row([self.yes_btn, self.no_btn], wrap=True, visible=False)
 
         self.controls = [
             self.top_row,
@@ -185,6 +200,7 @@ class ChatMessage(ft.Column):
             self.error_text,
             self.stopped_note,
             self.activity_indicator,
+            self.yes_row,
             self.sources_row,
             self.proposals_column,
         ]
@@ -261,6 +277,34 @@ class ChatMessage(ft.Column):
         self.error_text.visible = True
         self.hide_activity_indicator()
         safe_update(self, self.error_text)
+
+    def show_yes_buttons(self) -> None:
+        """Put "Да" and "Не" under the answer: it waits for one of them (Ф1)."""
+        if self.role == "user" or self.on_answer is None or self.yes_row.visible:
+            return
+        self.yes_row.visible = True
+        safe_update(self, self.yes_row)
+
+    def hide_yes_buttons(self) -> None:
+        """Take the buttons away: one was pressed, or another message was sent."""
+        if self.yes_row.visible:
+            self.yes_row.visible = False
+            safe_update(self, self.yes_row)
+
+    @property
+    def awaits_yes(self) -> bool:
+        """True while the buttons "Да" / "Не" are under this answer."""
+        return self.yes_row.visible
+
+    async def _answer_yes(self, e):
+        await self._answer(YES_WORD)
+
+    async def _answer_no(self, e):
+        await self._answer(NO_WORD)
+
+    async def _answer(self, word: str) -> None:
+        if self.on_answer is not None and self.yes_row.visible:
+            await self.on_answer(self, word)
 
     def show_stopped_note(self) -> None:
         """Say that this answer was cut off by the user and will not be kept."""

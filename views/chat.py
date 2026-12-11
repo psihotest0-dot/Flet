@@ -1038,6 +1038,7 @@ class ChatView(
             user_name=self.display_name,
             created_at=created_at,
             remembered=remembered,
+            on_answer=self.send_answer if not is_user else None,
         )
 
         container_wrapper = ft.Container(

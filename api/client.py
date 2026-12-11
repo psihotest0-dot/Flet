@@ -72,6 +72,7 @@ STREAM_ASKS: dict[str, bool] = {
     "plan_events": True,
     "status_events": True,
     "replace_events": True,
+    "yes_events": True,
 }
 
 
@@ -696,8 +697,9 @@ class APIClient:
         when it has to wait for another reply in the same conversation (the one shared
         with Telegram), ``queue_events``; which of the person's memories a planned answer
         used, ``plan_events``; what the reply is doing while no text shows,
-        ``status_events``; and the stored answer after a turn that was asked again,
-        ``replace_events``. A backend that does not know a field ignores it and never
+        ``status_events``; the stored answer after a turn that was asked again,
+        ``replace_events``; and that the answer waits for "да" or "не", ``yes_events``.
+        A backend that does not know a field ignores it and never
         sends the frame.
 
         ``mode`` is the button of the message (``views.chat_modes``): the road the turn

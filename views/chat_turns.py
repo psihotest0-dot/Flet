@@ -24,6 +24,7 @@ import httpx
 from api.errors import APIError, StreamError
 from api.limits import MESSAGE_TOKEN_LIMIT
 from api.stream import (
+    AwaitsYes,
     ModelUsed,
     Proposals,
     Queued,
@@ -105,6 +106,9 @@ class ChatTurnsMixin:
         # text of the answer takes its place, as on the backend.
         status = ""
         status_since = last_frame_time
+        # The answer waits for "да" or "не" (``event: awaits_yes``): the buttons come
+        # once it has ended well, not under an answer that failed or was stopped.
+        awaits_yes = False
 
         def label(now_: float) -> str:
             if queued:
@@ -140,7 +144,7 @@ class ChatTurnsMixin:
 
         async def read_stream():
             nonlocal pending_text, last_frame_time, last_visible_time, queued
-            nonlocal status, status_since
+            nonlocal status, status_since, awaits_yes
             last_flush_time = time.monotonic()
             try:
                 async for event in stream_coro:
@@ -183,6 +187,9 @@ class ChatTurnsMixin:
                             pending_text = ""
                             chat_message.replace_text(text)
                             self._follow_stream()
+                            continue
+                        case AwaitsYes():
+                            awaits_yes = True
                             continue
                         case TextChunk(text):
                             pending_text += text
@@ -227,6 +234,9 @@ class ChatTurnsMixin:
             # putting it back in the input would only invite a duplicate.
             if fallback_user_text and not isinstance(ex, StreamError):
                 self._set_input(fallback_user_text)
+        else:
+            if awaits_yes and not self._stop_generation:
+                chat_message.show_yes_buttons()
         finally:
             self._stream_task = None
             stream_open = False
@@ -252,22 +262,48 @@ class ChatTurnsMixin:
             await self._offer_file_instead_of_message(text)
             return
 
-        self._is_streaming = True
-        self._stop_generation = False
-        session_id = self.session_id
         # Only the length: what the user writes does not belong in the log.
-        logger.info("Chat %s: message sent (%d characters).", session_id[:8], len(text))
-
+        logger.info(
+            "Chat %s: message sent (%d characters).", self.session_id[:8], len(text)
+        )
         self._set_input("")
         # The mode is for this one message (views.chat_modes).
         options = {**self._chat_options(), **self._mode_options()}
         self.clear_mode()
         safe_update(self, self.input_field)
         self._focus_input()
+        await self._send_turn(text, options, fallback_user_text=text)
+
+    async def send_answer(self, message, word: str) -> None:
+        """ "Да" or "Не" under the answer that waits for it (Ф1): ``word`` is the next message.
+
+        The field keeps what the person was writing, and a mode chosen for the next
+        message stays for it: the button is an answer, not that message. A button
+        under an answer that is no longer the last one only goes away - the question
+        it answered is over.
+        """
+        if self._is_streaming:
+            return
+        if message is not self._last_assistant_msg:
+            message.hide_yes_buttons()
+            return
+        logger.info("Chat %s: the answer of a yes/no button sent.", self.session_id[:8])
+        await self._send_turn(word, self._chat_options())
+
+    async def _send_turn(self, text: str, options: dict, fallback_user_text=""):
+        """Send ``text`` as the person's next message and stream the answer under it.
+
+        ``fallback_user_text`` goes back into the field when the message did not reach
+        the backend; a button leaves the field alone.
+        """
+        self._is_streaming = True
+        self._stop_generation = False
+        session_id = self.session_id
         self._set_streaming_ui(True)
 
         if self._last_assistant_msg:
             self._last_assistant_msg.set_regenerate_visible(False)
+            self._last_assistant_msg.hide_yes_buttons()
 
         self.add_message("user", text, notify=False, created_at=now())
         chat_message = self.add_message("assistant", "", notify=False, created_at=now())
@@ -281,7 +317,7 @@ class ChatTurnsMixin:
                 self.api_client.stream_chat(
                     session_id=session_id, content=text, **options
                 ),
-                text,
+                fallback_user_text,
             )
             stopped = error is None and self._stop_generation
         finally:
@@ -321,6 +357,10 @@ class ChatTurnsMixin:
         position = self.chat_list.controls.index(previous_row)
 
         previous_msg.set_regenerate_visible(False)
+        # The new answer says for itself whether it waits for "да"; the old one gets its
+        # buttons back with itself, when the backend keeps it (a failed regeneration).
+        previous_awaits_yes = previous_msg.awaits_yes
+        previous_msg.hide_yes_buttons()
         self.chat_list.controls.remove(previous_row)
         self._last_assistant_msg = None
         self._last_assistant_row = None
@@ -354,6 +394,8 @@ class ChatTurnsMixin:
                     self._restore_previous_answer(
                         chat_message, previous_msg, previous_row, position
                     )
+                    if previous_awaits_yes:
+                        previous_msg.show_yes_buttons()
                     if error is not None:
                         show_snackbar(self.page_ref, error)
                     elif stopped:

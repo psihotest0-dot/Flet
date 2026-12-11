@@ -297,6 +297,8 @@ class ChatPairedMixin:
         """Add messages that arrived from the other channel at the end of the screen."""
         if self._last_assistant_msg is not None:
             self._last_assistant_msg.set_regenerate_visible(False)
+            # Its question was answered in Telegram, or a new turn began there.
+            self._last_assistant_msg.hide_yes_buttons()
         last = None
         for msg in new:
             last = self.add_message(
