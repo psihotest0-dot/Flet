@@ -228,8 +228,21 @@ def test_when_a_reminder_comes():
     )
     daily = Reminder(**{**REMINDER, "repeat": "всеки ден"})
     assert when_line(daily).endswith(" · всеки ден")
-    early = Reminder(**{**REMINDER, "early": True})
-    assert when_line(early).endswith("(ден преди деня)")
+    # The backend says the early sending in "next" itself: it is shown once, as it is (Ф6;
+    # before, "(седмица преди 12.12) (ден преди деня)").
+    early = Reminder(
+        **{
+            **REMINDER,
+            "early": True,
+            "next": "петък, 05.12.2026, в 09:00 (седмица преди 12.12)",
+            "repeat": "всяка година на 12 декември",
+        }
+    )
+    assert when_line(early) == (
+        "Следващото: петък, 05.12.2026, в 09:00 (седмица преди 12.12)"
+        " · всяка година на 12 декември"
+    )
+    assert "ден преди деня" not in when_line(early)
     assert reminders_label(1) == "1 напомняне"
     assert reminders_label(3) == "3 напомняния"
 

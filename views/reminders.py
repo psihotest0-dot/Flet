@@ -30,10 +30,12 @@ OLD_BACKEND_TEXT = (
 
 
 def when_line(reminder: Reminder) -> str:
-    """When it comes: "Следващото: утре, сряда, 25.11.2026, в 09:00 · всеки ден"."""
+    """When it comes: "Следващото: утре, сряда, 25.11.2026, в 09:00 · всеки ден".
+
+    An early sending is in ``next`` already ("… (седмица преди 12.12)", the backend's
+    NextText); a label of the client's own showed it twice, and wrong (Ф6).
+    """
     line = f"Следващото: {reminder.next}" if reminder.next else ""
-    if reminder.early:
-        line += " (ден преди деня)"
     if reminder.repeat:
         line = f"{line} · {reminder.repeat}" if line else reminder.repeat
     return line
