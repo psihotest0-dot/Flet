@@ -50,7 +50,7 @@ async def test_a_bill_that_fails_is_reported_and_nothing_is_loaded(
 
 
 def test_the_errors_of_a_bill_in_words():
-    assert "не са включени" in bill_error_text(APIError(404, "x"))
+    assert "рестартирай" in bill_error_text(APIError(404, "x"))
     assert "20 MB" in bill_error_text(APIError(413, "x"))
     assert "20 MB" in bill_error_text(FileTooLargeError("big"))
     assert bill_error_text(FileNotFoundError(2, "gone")) == BILL_UNREADABLE_TEXT

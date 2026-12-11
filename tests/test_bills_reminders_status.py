@@ -396,7 +396,8 @@ async def test_a_backend_without_the_bills_says_why(mock_page, status):
     await view.load()
 
     assert view.notice.value == BILLS_OLD
-    assert "BILLS_ENABLED" in BILLS_OLD
+    assert "рестартирай" in BILLS_OLD
+    assert "BILLS_ENABLED" not in BILLS_OLD
     assert view.progress.visible is False
 
 

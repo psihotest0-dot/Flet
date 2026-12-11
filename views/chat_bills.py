@@ -38,7 +38,7 @@ def bill_error_text(error: BaseException) -> str:
     """Why the bill was not read, in words the user can act on."""
     if isinstance(error, APIError):
         if error.status == 404:
-            return "сметките не са включени на сървъра (BILLS_ENABLED)"
+            return "сървърът е по-стар и не чете сметки — рестартирай го с новия код"
         if error.status == 413:
             return BILL_TOO_LARGE_TEXT
         if error.status < 500:

@@ -564,8 +564,8 @@ class APIClient:
     async def list_user_files(self) -> UserFileList:
         """The files the assistant keeps for the user.
 
-        A backend without the file tools (``FILES_ENABLED`` off, or an older one) answers
-        404, as for any unknown path: the caller treats that as "not turned on".
+        A backend without the file tools (an older one, or one whose folder for the files
+        did not open) answers 404, as for any unknown path: the caller says so.
         """
         response = await self._get("/workspace/files")
         return UserFileList(**response.json())
@@ -627,13 +627,13 @@ class APIClient:
 
     async def list_bills(self) -> Bills:
         """The kept bills (newest first) and the standing bills. A backend without
-        them (older, or ``BILLS_ENABLED`` off) answers 404."""
+        them (an older one) answers 404."""
         response = await self._get("/v1/bills")
         return Bills(**response.json())
 
     async def list_reminders(self) -> list[Reminder]:
         """The kept reminders, the next first. A backend without them (older, or
-        ``REMINDERS_ENABLED`` off) answers 404."""
+        an older one) answers 404."""
         response = await self._get("/v1/reminders")
         return [Reminder(**item) for item in response.json()]
 
