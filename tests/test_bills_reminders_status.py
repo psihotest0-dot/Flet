@@ -473,7 +473,8 @@ async def test_a_standing_bill_shows_its_reminder_on_a_switch(mock_page):
 
 @pytest.mark.asyncio
 async def test_a_switch_that_is_off_says_no_time(mock_page):
-    view = BillsView(mock_page, bills_api({"standing": [STANDING]}))
+    off = {**REMINDING, "reminds": False}  # a stale time is not shown
+    view = BillsView(mock_page, bills_api({"standing": [off]}))
     await view.load()
 
     assert switch_of(view).value is False
@@ -715,6 +716,38 @@ async def test_without_the_removed_list_the_tab_shows_the_rest(mock_page, error)
         "Следващото: утре, сряда, 25.11.2026, в 09:00",
     ]
     assert view.notice.visible is False
+
+
+@pytest.mark.asyncio
+async def test_an_overtaken_load_adds_no_removed_ones(mock_page):
+    api_client = reminders_api([REMINDER])
+    view = RemindersView(mock_page, api_client)
+
+    async def slow(*_a):
+        view._load_seq += 1  # another load started while this one waited
+        return [Reminder(**{**REMINDER, "id": 11})]
+
+    api_client.list_removed_reminders = AsyncMock(side_effect=slow)
+
+    await view.load()
+
+    assert "Махнати (1)" not in all_texts(view)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [404, 405])
+async def test_a_backend_without_the_removed_list_is_not_a_warning(
+    mock_page, caplog, status
+):
+    api_client = reminders_api([REMINDER])
+    api_client.list_removed_reminders = AsyncMock(
+        side_effect=APIError(status, "not found")
+    )
+    caplog.set_level(logging.WARNING, logger="views.reminders")
+
+    await RemindersView(mock_page, api_client).load()
+
+    assert caplog.records == []
 
 
 @pytest.mark.asyncio
