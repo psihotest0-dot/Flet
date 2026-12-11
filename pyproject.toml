@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Flet client for AI agent"
 requires-python = ">=3.15"
 dependencies = [
-    "flet[desktop]==1.1.2",
+    "flet[desktop]==1.1.4",
     # Bounds: from the version the code is tested with up to, not including, the
     # next breaking release (for a 0.x package that is the next minor). What is
     # really installed is fixed in requirements-lock.txt.
