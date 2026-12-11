@@ -47,6 +47,13 @@ REMEMBERED_PREFIX = "Лили си спомни: "
 # and exactly what each sends as the next message: the words the server waits for.
 YES_BUTTON, YES_WORD = "Да", "да"
 NO_BUTTON, NO_WORD = "Не", "не"
+# Under the last answer from passages of the books (Ф4, backend P121): the next message
+# asks for what comes next in the same book. "още", not "продължи": the server also takes
+# "продължи" for a yes to its task (internal/agent/task_run.go), "още" means only more.
+MORE_BUTTON, MORE_WORD = "Още от книгата", "още"
+# The ``source_type`` of a passage of a book (search_documents); a memory or a concept
+# is not one, and "още" after them reads nothing on.
+BOOK_SOURCE_TYPES = {"text", "ocr"}
 
 
 class ChatMessage(ft.Column):
@@ -192,6 +199,13 @@ class ChatMessage(ft.Column):
         )
         self.no_btn = ft.OutlinedButton(NO_BUTTON, on_click=self._answer_no)
         self.yes_row = ft.Row([self.yes_btn, self.no_btn], wrap=True, visible=False)
+        # "Още от книгата" under the last answer from passages of the books (Ф4).
+        self.more_btn = ft.TextButton(
+            MORE_BUTTON,
+            icon=ft.Icons.MENU_BOOK,
+            on_click=self._answer_more,
+            visible=False,
+        )
 
         self.controls = [
             self.top_row,
@@ -201,6 +215,7 @@ class ChatMessage(ft.Column):
             self.stopped_note,
             self.activity_indicator,
             self.yes_row,
+            self.more_btn,
             self.sources_row,
             self.proposals_column,
         ]
@@ -247,10 +262,39 @@ class ChatMessage(ft.Column):
             self.page_ref.run_task(self.on_regenerate)
 
     def set_regenerate_visible(self, visible: bool):
+        """ "Опитай отново" - and "Още от книгата" with it: both are for the last answer."""
         if hasattr(self, "regenerate_btn"):
             self.regenerate_btn.visible = visible
             # Only the button is re-sent, not the whole markdown block.
             safe_update(self, self.regenerate_btn)
+            self._show_more(visible)
+
+    @property
+    def from_books(self) -> bool:
+        """True when the answer has passages of the books among its sources."""
+        return any(
+            str(as_source(source).get("source_type") or "") in BOOK_SOURCE_TYPES
+            for source in self.sources
+        )
+
+    def _show_more(self, last: bool) -> None:
+        """ "Още от книгата" under the last answer from the books (Ф4).
+
+        Not under one that waits for "да" (the buttons say what comes next), nor under
+        one that failed or was stopped: the backend did not keep it, so "още" would go
+        on from the answer before it.
+        """
+        visible = (
+            last
+            and self.on_answer is not None
+            and self.from_books
+            and not self.yes_row.visible
+            and not self.error_text.visible
+            and not self.stopped_note.visible
+        )
+        if self.more_btn.visible != visible:
+            self.more_btn.visible = visible
+            safe_update(self, self.more_btn)
 
     def show_activity_indicator(self, label: str) -> None:
         """Show the wheel with ``label``; a label that changed is the only thing re-sent."""
@@ -277,6 +321,7 @@ class ChatMessage(ft.Column):
         self.error_text.visible = True
         self.hide_activity_indicator()
         safe_update(self, self.error_text)
+        self._show_more(False)
 
     def show_yes_buttons(self) -> None:
         """Put "Да" and "Не" under the answer: it waits for one of them (Ф1)."""
@@ -284,6 +329,7 @@ class ChatMessage(ft.Column):
             return
         self.yes_row.visible = True
         safe_update(self, self.yes_row)
+        self._show_more(False)
 
     def hide_yes_buttons(self) -> None:
         """Take the buttons away: one was pressed, or another message was sent."""
@@ -306,10 +352,15 @@ class ChatMessage(ft.Column):
         if self.on_answer is not None and self.yes_row.visible:
             await self.on_answer(self, word)
 
+    async def _answer_more(self, e):
+        if self.on_answer is not None and self.more_btn.visible:
+            await self.on_answer(self, MORE_WORD)
+
     def show_stopped_note(self) -> None:
         """Say that this answer was cut off by the user and will not be kept."""
         self.stopped_note.visible = True
         safe_update(self, self.stopped_note)
+        self._show_more(False)
 
     def _render_remembered(self, remembered: list[str] | None) -> bool:
         """Fill the line "Лили си спомни"; ``True`` when it changed."""

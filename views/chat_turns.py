@@ -275,19 +275,24 @@ class ChatTurnsMixin:
         await self._send_turn(text, options, fallback_user_text=text)
 
     async def send_answer(self, message, word: str) -> None:
-        """ "Да" or "Не" under the answer that waits for it (Ф1): ``word`` is the next message.
+        """A button under the last answer: ``word`` is the next message.
 
-        The field keeps what the person was writing, and a mode chosen for the next
-        message stays for it: the button is an answer, not that message. A button
-        under an answer that is no longer the last one only goes away - the question
-        it answered is over.
+        "Да" / "Не" under an answer that waits for one of them (Ф1), "още" under one
+        from the books (Ф4, "Още от книгата"). The field keeps what the person was
+        writing, and a mode chosen for the next message stays for it: the button is an
+        answer, not that message. A button under an answer that is no longer the last
+        one only goes away - the question it answered is over.
         """
         if self._is_streaming:
             return
         if message is not self._last_assistant_msg:
             message.hide_yes_buttons()
+            message.set_regenerate_visible(False)
             return
-        logger.info("Chat %s: the answer of a yes/no button sent.", self.session_id[:8])
+        # Which button, not what the person wrote: the words are the code's own.
+        logger.info(
+            "Chat %s: the word of a button sent (%s).", self.session_id[:8], word
+        )
         await self._send_turn(word, self._chat_options())
 
     async def _send_turn(self, text: str, options: dict, fallback_user_text=""):
