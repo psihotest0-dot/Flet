@@ -506,7 +506,10 @@ class MemoryView(ft.Container):
             memories = await self.api_client.list_memories(status=status)
         except Exception as e:
             logger.error("Failed to load memories: %s", e, exc_info=is_unexpected(e))
-            show_snackbar(self.page_ref, "Грешка при зареждане на спомените.")
+            # Only the newest load speaks (Ф7 д): a failure of one that a change of the
+            # filter left behind is not what the screen shows now.
+            if sequence == self._load_seq:
+                show_snackbar(self.page_ref, "Грешка при зареждане на спомените.")
             return
         finally:
             if sequence == self._load_seq:

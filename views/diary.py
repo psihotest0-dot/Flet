@@ -9,24 +9,16 @@ them all and deletes a wrong one - an entry cannot be written or changed from th
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 import flet as ft
 
 from api.client import APIClient
-from api.errors import APIError
 from api.models import DIARY_CORRECTION, DiaryEntry
 from views import theme
+from views.read_tab import ReadTab
 from views.timeline import full_label
-from views.ui_utils import (
-    confirm_dialog,
-    delete_on_backend,
-    error_detail,
-    is_unexpected,
-    safe_update,
-    show_snackbar,
-)
+from views.ui_utils import confirm_dialog, delete_on_backend, show_snackbar
 
 logger = logging.getLogger(__name__)
 
@@ -60,117 +52,30 @@ def entries_label(count: int) -> str:
     return "1 запис" if count == 1 else f"{count} записа"
 
 
-class DiaryView(ft.Container):
-    """The tab with the entries of the diary, the newest first."""
+class DiaryView(ReadTab):
+    """The tab with the entries of the diary, the newest first (loaded as ``ReadTab``)."""
+
+    TITLE = TITLE
+    ABOUT = ABOUT_TEXT
+    WHAT = "на дневника"
+    OLD_BACKEND_TEXT = OLD_BACKEND_TEXT
 
     def __init__(self, page: ft.Page, api_client: APIClient):
-        super().__init__()
-        # ``Control.page`` is read-only and raises until the view is on the page.
-        self.page_ref = page
-        self.api_client = api_client
-        self.entries: list[DiaryEntry] = []
-        self.expand = True
-        self.alignment = ft.Alignment.TOP_CENTER
-        self.padding = 10
-        self._load_task: asyncio.Task | None = None
-        # Each load takes a number; only the newest one may write its result.
-        self._load_seq = 0
+        super().__init__(page, api_client)
+        self.data: list[DiaryEntry] = []
 
-        self.title = ft.Text(TITLE, size=20, weight=ft.FontWeight.BOLD)
-        self.count = ft.Text("", size=12, color=theme.MUTED)
-        self.about = ft.Text(ABOUT_TEXT, size=12, color=theme.MUTED)
-        self.refresh_btn = ft.IconButton(
-            icon=ft.Icons.REFRESH, tooltip="Обнови", on_click=self.on_refresh_click
-        )
-        self.progress = ft.ProgressBar(visible=False)
-        self.notice = ft.Text("", visible=False, color=theme.ATTENTION)
-        self.list_column = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+    @property
+    def entries(self) -> list[DiaryEntry]:
+        """The entries as last read, the newest first."""
+        return self.data
 
-        self.content = ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Column(
-                            [self.title, self.count, self.about], spacing=2, expand=True
-                        ),
-                        self.refresh_btn,
-                    ],
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                ),
-                self.progress,
-                self.notice,
-                self.list_column,
-            ],
-            expand=True,
-            spacing=8,
-        )
+    async def fetch(self) -> list[DiaryEntry]:
+        return await self.api_client.list_diary()
 
-    # ----------------------------------------------------------- lifecycle
-    def did_mount(self):
-        self._load_task = self.page_ref.run_task(self.load)
-
-    def will_unmount(self):
-        if self._load_task is not None:
-            self._load_task.cancel()
-            self._load_task = None
-
-    async def refresh(self, *_args):
-        """Read the diary again; ``main`` calls this when the tab is opened once more."""
-        await self.load()
-
-    async def on_refresh_click(self, e):
-        await self.load()
-
-    # ------------------------------------------------------------- loading
-    async def load(self, *_args):
-        self._load_seq += 1
-        sequence = self._load_seq
-
-        self.progress.visible = True
-        safe_update(self, self.progress)
-        try:
-            entries = await self.api_client.list_diary()
-        except APIError as ex:
-            if sequence == self._load_seq:
-                if ex.status in (404, 405):
-                    # No such route: a backend older than the diary.
-                    logger.info("The backend has no diary.")
-                    self._show_notice(OLD_BACKEND_TEXT)
-                else:
-                    logger.error("Failed to load the diary: %s", ex)
-                    self._show_notice("Грешка при зареждане на дневника.")
-            return
-        except Exception as ex:
-            logger.error("Failed to load the diary: %s", ex, exc_info=is_unexpected(ex))
-            if sequence == self._load_seq:
-                self._show_notice(
-                    f"Грешка при зареждане на дневника: {error_detail(ex)}"
-                )
-            return
-        finally:
-            if sequence == self._load_seq:
-                self.progress.visible = False
-                safe_update(self, self.progress)
-
-        if sequence != self._load_seq:
-            return
-        self.entries = entries
-        self._show_entries()
-
-    def _show_notice(self, text: str):
-        self.notice.value = text
-        self.notice.visible = bool(text)
-        safe_update(self, self.notice)
-
-    def _show_entries(self):
-        self.count.value = entries_label(len(self.entries)) if self.entries else ""
-        self.list_column.controls = (
-            [self._card(entry) for entry in self.entries]
-            if self.entries
-            else [ft.Text(EMPTY_TEXT, color=theme.MUTED)]
-        )
-        self.notice.visible = False
-        safe_update(self, self.count, self.list_column, self.notice)
+    def render(self, data: list[DiaryEntry]) -> tuple[str, list[ft.Control]]:
+        if not data:
+            return "", [ft.Text(EMPTY_TEXT, color=theme.MUTED)]
+        return entries_label(len(data)), [self._card(entry) for entry in data]
 
     def _card(self, entry: DiaryEntry) -> ft.Container:
         return ft.Container(

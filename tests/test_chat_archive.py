@@ -87,6 +87,7 @@ def test_the_transcript_names_who_wrote_and_says_when_it_is_cut():
         Message(role="assistant", content="здрасти"),
     ]
     assert transcript(messages, 2) == "Ти: здравей\n\nЛили: здрасти"
+    assert transcript(messages, 2, "Мария") == "Мария: здравей\n\nЛили: здрасти"
     assert transcript(messages, 250).startswith(
         "(Показани са последните 2 от 250 съобщения.)"
     )
@@ -159,6 +160,29 @@ async def test_reading_an_archived_conversation_shows_its_messages(
     text = reader.content.controls[0]
     assert text.value == "Ти: здравей\n\nЛили: здрасти"
     assert text.selectable is True
+
+
+@pytest.mark.asyncio
+async def test_an_archived_conversation_names_the_person_as_the_chat_does(
+    mock_page, mock_api_client
+):
+    # Ф7 а: the name from the settings, not "Ти".
+    view = make_view(mock_page, mock_api_client)
+    view.set_display_name("Мария")
+    _dialog, _empty, rows = await open_archive(
+        view, mock_page, mock_api_client, [conversation(messages=2)]
+    )
+    mock_api_client.get_messages = AsyncMock(
+        return_value=[
+            Message(role="user", content="здравей"),
+            Message(role="assistant", content="здрасти"),
+        ]
+    )
+
+    await press(mock_page, rows.controls[0].trailing.controls[0])
+
+    reader = mock_page.show_dialog.call_args.args[0]
+    assert reader.content.controls[0].value == "Мария: здравей\n\nЛили: здрасти"
 
 
 @pytest.mark.asyncio

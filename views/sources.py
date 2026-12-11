@@ -94,9 +94,12 @@ def source_details(src: dict) -> str:
     page_number = src.get("page_number")
     if page_number not in (None, ""):
         parts.append(f"стр. {page_number}")
-    score = src.get("score", "N/A")
+    score = src.get("score")
     score_type = src.get("score_type")
-    if str(score_type or "").strip().lower() == DISTANCE_SCORE_TYPE:
+    if score in (None, ""):
+        # No score was sent: nothing, rather than "Сходство: N/A" (Ф7 б).
+        pass
+    elif str(score_type or "").strip().lower() == DISTANCE_SCORE_TYPE:
         parts.append(
             f"Разстояние: {format_source_score(score, score_type)} (по-малко = по-близо)"
         )

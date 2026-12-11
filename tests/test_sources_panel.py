@@ -127,8 +127,14 @@ def test_details_line_shows_the_distance_of_a_summary():
 def test_details_line_shows_no_score_for_a_memory_that_has_no_measure():
     # The backend sends a recalled memory with score 0 and no score_type.
     assert source_details({"source_type": "memory", "score": 0}) == "• Памет"
-    # A source that came without any score still says so, as before.
-    assert source_details({"source_type": "memory"}) == "• Памет • Сходство: N/A"
+    # Nor one that came without any score (Ф7 б: no "N/A").
+    assert source_details({"source_type": "memory"}) == "• Памет"
+    assert source_details({"source_type": "text", "score": None}) == "• Текст"
+    assert source_details({"source_type": "text", "score": ""}) == "• Текст"
+    assert (
+        source_details({"source_type": "text", "score": None, "score_type": "rrf"})
+        == "• Текст"
+    )
 
 
 # ----------------------------------------------------------------------- panel
@@ -195,7 +201,8 @@ def test_panel_survives_a_source_that_is_not_a_dict(mock_page):
 
     shown = opened_panel_texts(mock_page)
     assert "просто текст" in shown
-    assert "• Документ • Сходство: N/A" in shown
+    assert "• Документ" in shown
+    assert "N/A" not in shown
 
 
 def test_a_source_that_is_not_a_dict_is_its_own_title():

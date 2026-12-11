@@ -783,9 +783,26 @@ class ChatView(
             return
 
         if not save_settings(settings):
-            # The screen stays as it is, so the settings stay as they were.
+            # The settings stay as they were, under the old id - which the backend left
+            # empty and open (archive and delete alike). The screen must not keep the
+            # conversation that is gone (Ф7 г): it goes on empty under that id.
             settings.restore(snapshot)
-            show_snackbar(self.page_ref, SETTINGS_NOT_SAVED_TEXT)
+            logger.warning(
+                "Chat %s was %s on the backend, but the settings were not saved; it "
+                "goes on under its old session.",
+                old_id[:8],
+                "archived" if archived else "deleted",
+            )
+            self._activate_session(old_id, reload_history=False)
+            show_snackbar(
+                self.page_ref,
+                f"{SETTINGS_NOT_SAVED_TEXT} "
+                + (
+                    "Разговорът е в архива, а чатът продължава празен."
+                    if archived
+                    else "Разговорът е изтрит, а чатът продължава празен."
+                ),
+            )
             return
         if new_id == old_id:
             logger.info(

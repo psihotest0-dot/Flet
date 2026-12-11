@@ -14,7 +14,6 @@ from here again.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 import flet as ft
@@ -25,6 +24,7 @@ from api.models import WRITE_FILE_KIND, UserFileInfo, UserFileList
 from views import theme
 from views.files import files_label, size_label
 from views.proposals import proposal_cards
+from views.read_tab import ReadTab
 from views.timeline import full_label
 from views.ui_utils import (
     COPY_FAILED_TEXT,
@@ -79,29 +79,23 @@ def file_subtitle(info: UserFileInfo) -> str:
     return " · ".join(part for part in parts if part)
 
 
-class UserFilesView(ft.Container):
-    """The tab with the files of the assistant."""
+class UserFilesView(ReadTab):
+    """The tab with the files of the assistant (loaded as ``ReadTab``, Ф7 в).
+
+    Its line with the count says what the files take (``usage``); a backend without
+    the list has the files off (``on_missing``), and once the list is shown the writes
+    to files that wait for an answer are read (``after_load``).
+    """
+
+    TITLE = "Файлове на Лили"
+    WHAT = "на файловете"
+    OLD_BACKEND_TEXT = NOT_ENABLED_TEXT
 
     def __init__(self, page: ft.Page, api_client: APIClient):
-        super().__init__()
-        # ``Control.page`` is read-only and raises until the view is on the page.
-        self.page_ref = page
-        self.api_client = api_client
-        self.listing = UserFileList()
-        self.expand = True
-        self.alignment = ft.Alignment.TOP_CENTER
-        self.padding = 10
-        self._load_task: asyncio.Task | None = None
-        # Each load takes a number; only the newest one may write its result.
-        self._load_seq = 0
-
-        self.title = ft.Text("Файлове на Лили", size=20, weight=ft.FontWeight.BOLD)
-        self.usage = ft.Text("", size=12, color=theme.MUTED)
-        self.refresh_btn = ft.IconButton(
-            icon=ft.Icons.REFRESH, tooltip="Обнови", on_click=self.on_refresh_click
-        )
-        self.progress = ft.ProgressBar(visible=False)
-        self.notice = ft.Text("", visible=False, color=theme.ATTENTION)
+        super().__init__(page, api_client)
+        self.data: UserFileList = UserFileList()
+        # What the files take of what they may: the count line of ``ReadTab``.
+        self.usage = self.count
 
         self.proposals_title = ft.Text(
             "Чакат твоето потвърждение", size=14, weight=ft.FontWeight.BOLD
@@ -110,87 +104,35 @@ class UserFilesView(ft.Container):
         self.proposals_section = ft.Column(
             [self.proposals_title, self.proposals_column], spacing=4, visible=False
         )
-        self.list_column = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
-
-        self.content = ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Column([self.title, self.usage], spacing=2, expand=True),
-                        self.refresh_btn,
-                    ],
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                ),
-                self.progress,
-                self.notice,
-                self.proposals_section,
-                self.list_column,
-            ],
-            expand=True,
-            spacing=8,
+        # The cards that wait stand over the list; the tiles of the list touch.
+        self.content.controls.insert(
+            self.content.controls.index(self.list_column), self.proposals_section
         )
+        self.list_column.spacing = 0
 
-    # ----------------------------------------------------------- lifecycle
-    def did_mount(self):
-        self._load_task = self.page_ref.run_task(self.load)
+    @property
+    def listing(self) -> UserFileList:
+        """The files as last read."""
+        return self.data
 
-    def will_unmount(self):
-        if self._load_task is not None:
-            self._load_task.cancel()
-            self._load_task = None
+    @listing.setter
+    def listing(self, listing: UserFileList) -> None:
+        self.data = listing
 
-    async def refresh(self, *_args):
-        """Read everything again; ``main`` calls this when the tab is opened once more."""
-        await self.load()
+    async def fetch(self) -> UserFileList:
+        return await self.api_client.list_user_files()
 
-    async def on_refresh_click(self, e):
-        await self.load()
+    def render(self, data: UserFileList) -> tuple[str, list[ft.Control]]:
+        tiles = [self._tile(info) for info in data.files]
+        return usage_label(data), tiles or [ft.Text(NO_FILES_TEXT, color=theme.MUTED)]
 
-    # ------------------------------------------------------------- loading
-    async def load(self, *_args):
-        self._load_seq += 1
-        sequence = self._load_seq
+    def on_missing(self) -> None:
+        # No such route: the file tools are off (or the backend is older).
+        logger.info("The backend does not serve the assistant's files.")
+        self._show_disabled()
 
-        self.progress.visible = True
-        safe_update(self, self.progress)
-        try:
-            listing = await self.api_client.list_user_files()
-        except APIError as ex:
-            if sequence == self._load_seq:
-                if ex.status == 404:
-                    # No such route: the file tools are off (or the backend is older).
-                    logger.info("The backend does not serve the assistant's files.")
-                    self._show_disabled()
-                else:
-                    logger.error("Failed to load the assistant's files: %s", ex)
-                    self._show_notice("Грешка при зареждане на файловете.")
-            return
-        except Exception as ex:
-            logger.error(
-                "Failed to load the assistant's files: %s",
-                ex,
-                exc_info=is_unexpected(ex),
-            )
-            if sequence == self._load_seq:
-                self._show_notice(
-                    f"Грешка при зареждане на файловете: {error_detail(ex)}"
-                )
-            return
-        finally:
-            if sequence == self._load_seq:
-                self.progress.visible = False
-                safe_update(self, self.progress)
-
-        if sequence != self._load_seq:
-            return
-        self.listing = listing
-        self._show_files()
+    async def after_load(self, sequence: int) -> None:
         await self.load_proposals(sequence)
-
-    def _show_notice(self, text: str):
-        self.notice.value = text
-        self.notice.visible = bool(text)
-        safe_update(self, self.notice)
 
     def _show_disabled(self):
         self.listing = UserFileList()
@@ -202,16 +144,6 @@ class UserFilesView(ft.Container):
         safe_update(
             self, self.usage, self.list_column, self.proposals_section, self.notice
         )
-
-    def _show_files(self):
-        self.usage.value = usage_label(self.listing)
-        self.list_column.controls = (
-            [self._tile(info) for info in self.listing.files]
-            if self.listing.files
-            else [ft.Text(NO_FILES_TEXT, color=theme.MUTED)]
-        )
-        self.notice.visible = False
-        safe_update(self, self.usage, self.list_column, self.notice)
 
     def _tile(self, info: UserFileInfo) -> ft.ListTile:
         return ft.ListTile(

@@ -1952,6 +1952,45 @@ def test_embedding_state_explains_an_empty_file():
 
 
 # ---------------------------------------------------------------- memory view
+@pytest.mark.asyncio
+async def test_a_failed_load_that_a_newer_one_replaced_says_nothing(
+    mock_page, mock_api_client
+):
+    # Ф7 д: the filter changed while the first load was out; the first one then failed.
+    view = MemoryView(mock_page, mock_api_client)
+    first_out = asyncio.Event()
+    fail_first = asyncio.Event()
+    calls = 0
+
+    async def list_memories(status=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_out.set()
+            await fail_first.wait()
+            raise httpx.ConnectError("refused")
+        return [Memory(id="m2", content="нов", status="active")]
+
+    mock_api_client.list_memories = AsyncMock(side_effect=list_memories)
+
+    with patch("views.memory.show_snackbar") as snackbar:
+        older = asyncio.ensure_future(view.load_memories())
+        await first_out.wait()
+        await view.load_memories()
+        fail_first.set()
+        await older
+
+        snackbar.assert_not_called()
+        assert [m.id for m in view.memories] == ["m2"]
+
+        # The newest one failing still says so.
+        mock_api_client.list_memories = AsyncMock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        await view.load_memories()
+        snackbar.assert_called_once()
+
+
 def _memory_row(mock_page, mock_api_client, memory):
     view = MemoryView(mock_page, mock_api_client)
     view.memories = [memory]

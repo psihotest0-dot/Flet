@@ -14,6 +14,7 @@ from state.chat_sessions import restart_chat_session
 from state.settings import Settings, load_settings, save_settings
 from views.chat import ChatView
 from views.chat_archive import DELETE_FOR_GOOD, TO_ARCHIVE
+from views.ui_utils import SETTINGS_NOT_SAVED_TEXT
 
 CHAT_1 = "11111111-1111-1111-1111-111111111111"
 CHAT_2 = "22222222-2222-2222-2222-222222222222"
@@ -418,23 +419,41 @@ async def test_a_chat_that_is_still_answering_is_not_deleted(
 
 
 @pytest.mark.asyncio
-async def test_failed_save_leaves_the_screen_as_it_was(mock_page, mock_api_client):
+@pytest.mark.parametrize(
+    ("choice", "said"),
+    [
+        pytest.param(DELETE_FOR_GOOD, "Разговорът е изтрит", id="deleted"),
+        pytest.param(TO_ARCHIVE, "Разговорът е в архива", id="archived"),
+    ],
+)
+async def test_failed_save_empties_the_screen_under_the_old_session(
+    mock_page, mock_api_client, choice, said
+):
+    # Ф7 г: the backend has done it and left the old id empty; the screen must not
+    # keep the conversation that is gone, and the settings stay as they were.
     seed(CHAT_1)
     before = load_settings()
     view = make_view(mock_page, mock_api_client)
     view.add_message("user", "здравей", notify=False)
+    mock_api_client.archive_session = AsyncMock(
+        return_value=ArchiveResult(archived=True, archive_id="archived:1", messages=2)
+    )
 
     with (
-        confirming(True),
+        choosing(choice),
         patch("views.chat.save_settings", return_value=False),
         patch("views.chat.show_snackbar") as snackbar,
     ):
         await view.on_delete_chat_click(None)
 
     snackbar.assert_called_once()
+    text = snackbar.call_args.args[1]
+    assert text.startswith(SETTINGS_NOT_SAVED_TEXT)
+    assert said in text
     assert view.session_id == CHAT_1
     assert dropdown_keys(view) == [CHAT_1, CHAT_2]
-    assert len(view.chat_list.controls) == 1
+    assert view.chat_list.controls == []
+    assert view.empty_state.visible
     assert load_settings() == before
 
 

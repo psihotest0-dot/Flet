@@ -6,7 +6,10 @@ mounted and again when it is opened (``main`` calls ``refresh``); each load take
 number and only the newest may write its result. A 404 or 405 is a backend that does
 not give the list (older, or the feature off): the tab says so and keeps what it shows.
 
-A tab says what it reads in ``fetch`` and how it shows it in ``render``.
+A tab says what it reads in ``fetch`` and how it shows it in ``render``. It may also say
+what a missing list means (``on_missing``: "Файлове на Лили" are off then) and what is
+read after the list (``after_load``: the proposals of the files). The tabs "Сметки",
+"Напомняния", "Състояние", the diary and Lili's files load through it (Ф7 в).
 """
 
 from __future__ import annotations
@@ -49,7 +52,9 @@ class ReadTab(ft.Container):
 
         self.title = ft.Text(self.TITLE, size=20, weight=ft.FontWeight.BOLD)
         self.count = ft.Text("", size=12, color=theme.MUTED)
-        self.about = ft.Text(self.ABOUT, size=12, color=theme.MUTED)
+        self.about = ft.Text(
+            self.ABOUT, size=12, color=theme.MUTED, visible=bool(self.ABOUT)
+        )
         self.refresh_btn = ft.IconButton(
             icon=ft.Icons.REFRESH, tooltip="Обнови", on_click=self.on_refresh_click
         )
@@ -85,6 +90,14 @@ class ReadTab(ft.Container):
         """The line with the count and the controls of the list."""
         raise NotImplementedError
 
+    def on_missing(self) -> None:
+        """A backend without the list (404 or 405): it says so, and the list stays."""
+        logger.info("The backend does not give %s.", type(self).__name__)
+        self._show_notice(self.OLD_BACKEND_TEXT)
+
+    async def after_load(self, sequence: int) -> None:
+        """What is read once the list is shown; ``sequence`` is the number of the load."""
+
     # ------------------------------------------------------------ lifecycle
     def did_mount(self):
         self._load_task = self.page_ref.run_task(self.load)
@@ -113,8 +126,7 @@ class ReadTab(ft.Container):
         except APIError as ex:
             if sequence == self._load_seq:
                 if ex.status in (404, 405):
-                    logger.info("The backend does not give %s.", type(self).__name__)
-                    self._show_notice(self.OLD_BACKEND_TEXT)
+                    self.on_missing()
                 else:
                     logger.error("Failed to load %s: %s", type(self).__name__, ex)
                     self._show_notice(f"Грешка при зареждане {self.WHAT}.")
@@ -142,6 +154,7 @@ class ReadTab(ft.Container):
         self.count.value, self.list_column.controls = self.render(data)
         self.notice.visible = False
         safe_update(self, self.count, self.list_column, self.notice)
+        await self.after_load(sequence)
 
     def _show_notice(self, text: str):
         self.notice.value = text

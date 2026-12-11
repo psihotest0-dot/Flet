@@ -5,8 +5,8 @@ a dialog with the archived conversations, newest first (``APIClient.list_archive
 each one can be read (its messages, read only) or deleted for good. Nothing here writes
 into a conversation: the backend refuses new messages in an archived one.
 
-It is a part of ``ChatView`` and not a class of its own: it works on ``api_client`` and
-``page_ref``, which ``ChatView.__init__`` creates.
+It is a part of ``ChatView`` and not a class of its own: it works on ``api_client``,
+``page_ref`` and ``display_name``, which ``ChatView.__init__`` creates.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import logging
 import flet as ft
 
 from api.models import ArchivedConversation, Message
+from state.settings import DEFAULT_DISPLAY_NAME
 from views import theme
 from views.ui_utils import (
     close_dialog,
@@ -56,13 +57,19 @@ def archive_subtitle(conversation: ArchivedConversation) -> str:
     return line
 
 
-def transcript(messages: list[Message], total: int) -> str:
-    """The messages of an archived conversation as plain text, oldest first."""
+def transcript(
+    messages: list[Message], total: int, user_name: str = DEFAULT_DISPLAY_NAME
+) -> str:
+    """The messages of an archived conversation as plain text, oldest first.
+
+    The person's messages are under ``user_name``, the name the chat shows them with
+    (Ф7 а): an archived conversation reads as it did when it was open.
+    """
     parts = []
     if total > len(messages):
         parts.append(f"(Показани са последните {len(messages)} от {total} съобщения.)")
     for m in messages:
-        who = "Ти" if m.role == "user" else "Лили"
+        who = user_name if m.role == "user" else "Лили"
         parts.append(f"{who}: {(m.content or '').strip()}")
     return "\n\n".join(parts)
 
@@ -179,7 +186,16 @@ class ChatArchiveMixin:
         reader = ft.AlertDialog(
             title=ft.Text(archive_title(conversation)),
             content=ft.Column(
-                [ft.Text(transcript(messages, conversation.messages), selectable=True)],
+                [
+                    ft.Text(
+                        transcript(
+                            messages,
+                            conversation.messages,
+                            self.display_name,
+                        ),
+                        selectable=True,
+                    )
+                ],
                 scroll=ft.ScrollMode.AUTO,
                 height=480,
                 width=600,
