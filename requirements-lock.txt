@@ -4,13 +4,13 @@ annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
     # via httpx
-certifi==2026.10.23
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
-coverage==7.17.3
+coverage==7.18.0
     # via pytest-cov
 flet==1.1.2
     # via
@@ -22,16 +22,16 @@ h11==0.16.0
     # via httpcore
 httpcore==1.0.9
     # via httpx
-httpx==0.28.1
+httpx==0.29.0
     # via
     #   flet-client (pyproject.toml)
     #   flet
     #   respx
 httpx-sse==0.4.3
     # via flet-client (pyproject.toml)
-hypothesis==6.170.17
+hypothesis==6.173.1
     # via flet-client (pyproject.toml)
-idna==3.20
+idna==3.22
     # via
     #   anyio
     #   httpx
@@ -45,7 +45,7 @@ msgpack==1.2.4
     # via flet
 oauthlib==4.0.1 ; sys_platform != 'emscripten'
     # via flet
-packaging==26.3
+packaging==26.4
     # via pytest
 pluggy==1.7.0
     # via
@@ -76,7 +76,7 @@ rich==15.0.0
     # via flet-desktop
 ruamel-yaml==0.19.1
     # via flet-client (pyproject.toml)
-ruff==0.17.6
+ruff==0.17.7
     # via flet-client (pyproject.toml)
 six==1.17.0
     # via repath
