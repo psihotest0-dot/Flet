@@ -1,8 +1,9 @@
 """The tab "Състояние": what of the system works (the backend's P102, ``GET /system/status``).
 
 The backend runs its checks at once, each for 4 s at most: the database, the local
-model, the embedder, the background jobs, Telegram, DeepSeek and the newest automatic
-backup. Each line is ✅ works, ❌ a problem or ⏸ turned off, with a detail in words.
+model, the embedder, the background jobs, Telegram, the trading bot (Ф8: when it last
+called and the Oracle's newest answer), DeepSeek and the newest automatic backup. Each
+line is ✅ works, ❌ a problem or ⏸ turned off, with a detail in words.
 The tab reads them when it is opened and on "Обнови"; it does not poll.
 """
 
@@ -18,7 +19,8 @@ from views.timeline import full_label
 TITLE = "Състояние"
 ABOUT_TEXT = (
     "Кое от системата работи: базата, моделът, търсенето, фоновите задачи, "
-    "Telegram, DeepSeek и автоматичният бекъп."
+    "Telegram, трейдинг ботът (обажда ли се и какво му е отговорил Оракулът), "
+    "DeepSeek и автоматичният бекъп."
 )
 OLD_BACKEND_TEXT = "Бекендът още не дава състоянието си — рестартирай го с новия код."
 ALL_OK_TEXT = "всичко работи"
