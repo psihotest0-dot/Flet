@@ -19,7 +19,7 @@ from state.settings import (
     load_settings,
     save_settings,
 )
-from views import theme
+from views import power, theme
 from views.bills import BillsView
 from views.chat import ChatView
 from views.diary import DiaryView
@@ -35,6 +35,7 @@ from views.settings_dialog import (
 from views.system_status import SystemStatusView
 from views.ui_utils import (
     SETTINGS_NOT_SAVED_TEXT,
+    confirm_dialog,
     has_open_dialog,
     is_unexpected,
     safe_update,
@@ -406,6 +407,29 @@ def main(page: ft.Page):
 
     theme_button.on_click = toggle_theme
 
+    async def power_off(e) -> None:
+        """Close Lili and all the desktop shortcut started (views/power.py), after a yes."""
+        script = power.stop_script_path()
+        if not script.is_file():
+            logger.error("Power off: there is no %s.", script)
+            show_snackbar(page, power.no_script_text(script))
+            return
+        if not await confirm_dialog(
+            page,
+            power.CONFIRM_TITLE,
+            power.CONFIRM_TEXT,
+            confirm_text=power.CONFIRM_BUTTON,
+        ):
+            return
+        try:
+            power.start_stop_script(script)
+        except OSError as ex:
+            logger.error("Power off: %s did not start: %s", script, ex)
+            show_snackbar(page, power.START_FAILED_TEXT)
+            return
+        logger.info("Power off: %s started; the window closes.", script)
+        await close_window()
+
     page.appbar = ft.AppBar(
         title=ft.Row(
             [ft.Text("AI Agent"), status_pill], alignment=ft.MainAxisAlignment.START
@@ -413,6 +437,12 @@ def main(page: ft.Page):
         actions=[
             theme_button,
             ft.IconButton(ft.Icons.SETTINGS, on_click=open_settings),
+            ft.IconButton(
+                ft.Icons.POWER_SETTINGS_NEW,
+                tooltip=power.POWER_TOOLTIP,
+                icon_color=theme.PROBLEM,
+                on_click=power_off,
+            ),
         ],
     )
 
@@ -426,16 +456,25 @@ def main(page: ft.Page):
     closing = False
 
     async def on_window_event(e: ft.WindowEvent):
-        """Stop what the session runs and let the window go.
+        """Stop what the session runs and let the window go (the X of the window).
 
         ``page.on_disconnect`` is for a browser tab; a desktop window never
         raised it, so nothing was stopped on exit. With ``prevent_close`` the
-        window stays until ``destroy()``. Whatever happens before that call - a
-        clean-up that fails, or one that hangs - must not leave a window that
-        cannot be closed, so it is in ``finally`` and the wait has a limit.
+        window stays until ``destroy()``.
+        """
+        if e.type != ft.WindowEventType.CLOSE:
+            return
+        await close_window()
+
+    async def close_window() -> None:
+        """The clean-up of the session, then ``destroy()``: the X and the power button.
+
+        Whatever happens before ``destroy()`` - a clean-up that fails, or one that
+        hangs - must not leave a window that cannot be closed, so it is in
+        ``finally`` and the wait has a limit.
         """
         nonlocal closing
-        if e.type != ft.WindowEventType.CLOSE or closing:
+        if closing:
             # A second press of the X while the first is still being served.
             return
         closing = True

@@ -368,7 +368,9 @@ def test_dialog_is_built_with_the_saved_chat_name_and_reopens_with_it(
     start_app()
     assert settings_dialog_spy["display_name"] == "Иван"
 
-    open_settings = mock_page.appbar.actions[-1].on_click
+    open_settings = next(
+        b for b in mock_page.appbar.actions if b.icon == ft.Icons.SETTINGS
+    ).on_click
     open_settings(None)
     settings_dialog_spy["on_save"]("http://localhost:8080", "Мария")
     open_settings(None)
@@ -605,6 +607,102 @@ async def test_a_window_that_was_not_destroyed_can_be_closed_again(
 
     await mock_page.window.on_event(window_event(ft.WindowEventType.CLOSE))
     assert mock_page.window.destroy.await_count == 2
+
+
+# ------------------------------------------------------------- the power button
+@pytest.fixture
+def power_spy(monkeypatch, tmp_path):
+    """The power button without a real script, question or process."""
+    import views.power as power_module
+
+    script = tmp_path / "stop-lili.ps1"
+    script.write_text("# stop", encoding="utf-8")
+    spy = {"answer": True, "asked": [], "started": [], "snacks": [], "script": script}
+
+    async def fake_confirm(page, title, message, confirm_text="", **kw):
+        spy["asked"].append((title, message, confirm_text))
+        return spy["answer"]
+
+    monkeypatch.setattr(power_module, "stop_script_path", lambda: spy["script"])
+    monkeypatch.setattr(
+        power_module, "start_stop_script", lambda path: spy["started"].append(path)
+    )
+    monkeypatch.setattr(main_module, "confirm_dialog", fake_confirm)
+    monkeypatch.setattr(
+        main_module, "show_snackbar", lambda page, text: spy["snacks"].append(text)
+    )
+    return spy
+
+
+def power_button(mock_page):
+    return next(
+        b for b in mock_page.appbar.actions if b.icon == ft.Icons.POWER_SETTINGS_NEW
+    )
+
+
+def test_the_power_button_stands_last_next_to_the_settings(start_app, mock_page):
+    start_app()
+    icons = [b.icon for b in mock_page.appbar.actions]
+    assert icons[-2:] == [ft.Icons.SETTINGS, ft.Icons.POWER_SETTINGS_NEW]
+
+
+@pytest.mark.asyncio
+async def test_power_off_asks_starts_the_script_and_closes_the_window(
+    start_app, mock_page, power_spy
+):
+    tabs = start_app()
+    client = tab_view(tabs, 0).api_client
+
+    await power_button(mock_page).on_click(None)
+
+    assert [a[2] for a in power_spy["asked"]] == ["Изключи"]
+    assert power_spy["started"] == [power_spy["script"]]
+    mock_page.window.destroy.assert_awaited_once()
+    assert client.client.is_closed is True
+
+
+@pytest.mark.asyncio
+async def test_power_off_cancelled_closes_nothing(start_app, mock_page, power_spy):
+    start_app()
+    power_spy["answer"] = False
+
+    await power_button(mock_page).on_click(None)
+
+    assert power_spy["started"] == []
+    mock_page.window.destroy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_power_off_without_the_script_says_so_and_closes_nothing(
+    start_app, mock_page, power_spy, tmp_path
+):
+    start_app()
+    power_spy["script"] = tmp_path / "missing" / "stop-lili.ps1"
+
+    await power_button(mock_page).on_click(None)
+
+    assert power_spy["asked"] == []
+    assert power_spy["started"] == []
+    assert "Не намирам" in power_spy["snacks"][0]
+    mock_page.window.destroy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_script_that_does_not_start_leaves_the_window_open(
+    start_app, mock_page, power_spy, monkeypatch
+):
+    import views.power as power_module
+
+    def fail(path):
+        raise OSError("no powershell")
+
+    monkeypatch.setattr(power_module, "start_stop_script", fail)
+    start_app()
+
+    await power_button(mock_page).on_click(None)
+
+    assert power_spy["snacks"] == [power_module.START_FAILED_TEXT]
+    mock_page.window.destroy.assert_not_awaited()
 
 
 def test_cancelled_tasks_need_no_wrapper_any_more():
