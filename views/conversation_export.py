@@ -34,6 +34,8 @@ class ExportedMessage:
     sources: tuple[Any, ...] = ()
     # An answer that was stopped or failed: what is on the screen is only a part of it.
     unfinished: bool = False
+    # 👍 (1) or 👎 (-1) the answer was given (P167); 0 for none.
+    rating: int = 0
 
 
 def message_count_text(count: int) -> str:
@@ -56,6 +58,8 @@ def _message_markdown(message: ExportedMessage) -> str:
         head.append(full_label(message.created_at))
     if message.model:
         head.append(message.model)
+    if message.rating:
+        head.append("👍" if message.rating > 0 else "👎")
     parts = [" · ".join(head), message.text]
     if message.unfinished:
         parts.append(UNFINISHED_NOTE)

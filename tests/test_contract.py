@@ -156,6 +156,8 @@ CASES = [
     case("get_session_book", "odd-id", lambda c, d: c.get_session_book("tg-1/ 2")),
     case("pin_session_book", "plain", lambda c, d: c.pin_session_book(SESSION, ID)),
     case("unpin_session_book", "plain", lambda c, d: c.unpin_session_book(SESSION)),
+    case("rate_answer", "up", lambda c, d: c.rate_answer(ID, 1)),
+    case("rate_answer", "back", lambda c, d: c.rate_answer(ID, 0)),
     case("create_memory", "minimal", lambda c, d: c.create_memory("спомен")),
     case(
         "create_memory",

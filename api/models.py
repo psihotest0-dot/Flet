@@ -37,6 +37,8 @@ class Message(BaseModel):
     # The memories a planned answer used (the backend's plan of an answer to a personal
     # message): the start of each, for the line "Лили си спомни" under the answer.
     remembered: list[str] | None = None
+    # 👍 (1) or 👎 (-1) the answer was given (P167); ``None`` for none.
+    rating: int | None = None
 
 
 class TelegramSession(BaseModel):

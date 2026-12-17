@@ -37,7 +37,7 @@ from api.stream import (
 )
 from views.attachments import estimate_message_tokens
 from views.timeline import now
-from views.ui_utils import describe_error, safe_update, show_snackbar
+from views.ui_utils import describe_error, is_unexpected, safe_update, show_snackbar
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +316,7 @@ class ChatTurnsMixin:
         self.scroll_to_bottom()
 
         stopped = False
+        error = None
         try:
             error = await self._stream_response(
                 chat_message,
@@ -343,6 +344,41 @@ class ChatTurnsMixin:
                 self._start_task_watch()
                 # "Закачи книгата …" pins a book by words (views.chat_book).
                 self._refresh_book()
+        if error is None and not stopped and session_id == self.session_id:
+            await self._learn_answer_id(chat_message, session_id, text)
+
+    async def _learn_answer_id(
+        self, chat_message, session_id: str, question: str | None
+    ) -> None:
+        """The id of the answer just stored, for its 👍/👎 (P167).
+
+        The stream does not say it: it is the newest message of the conversation, read
+        right after the turn, when the one before it is the question just sent (a turn
+        from Telegram in between, or an answer that was not stored, leaves the thumbs
+        off rather than on the wrong answer). ``question`` is ``None`` for a
+        regenerated answer, whose question was stored before.
+        """
+        try:
+            page = await self.api_client.get_messages(session_id, limit=2)
+        except Exception as e:
+            logger.warning(
+                "Chat %s: the id of the new answer was not read: %s",
+                session_id[:8],
+                e,
+                exc_info=is_unexpected(e),
+            )
+            return
+        if session_id != self.session_id or not page:
+            return
+        answer = page[-1]
+        if answer.role != "assistant" or not answer.id:
+            return
+        before = page[-2] if len(page) > 1 else None
+        if before is None or before.role != "user":
+            return
+        if question is not None and (before.content or "") != question:
+            return
+        chat_message.set_message_id(answer.id)
 
     async def regenerate_last(self, *_args):
         if self._is_streaming:
@@ -416,6 +452,13 @@ class ChatTurnsMixin:
                     self._last_assistant_row = chat_message.row
                     chat_message.set_regenerate_visible(True)
                 self._reload_if_waiting()
+        if (
+            error is None
+            and not stopped
+            and chat_message is not None
+            and session_id == self.session_id
+        ):
+            await self._learn_answer_id(chat_message, session_id, None)
 
     def _reload_if_waiting(self) -> None:
         """Read the history again if one came while the answer was written (``load_history``)."""

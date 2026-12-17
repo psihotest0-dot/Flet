@@ -83,6 +83,22 @@ def test_an_unfinished_answer_says_so():
     assert "Половин отговор\n\n*Отговорът не е завършен.*" in text
 
 
+def test_a_rated_answer_carries_its_thumb():
+    text = conversation_markdown(
+        "Чат",
+        [
+            ExportedMessage("Лили", "Добър", rating=1),
+            ExportedMessage("Лили", "Лош", rating=-1),
+            ExportedMessage("Лили", "Без оценка"),
+        ],
+        EXPORTED_AT,
+    )
+
+    assert "**Лили** · 👍\n\nДобър" in text
+    assert "**Лили** · 👎\n\nЛош" in text
+    assert "**Лили**\n\nБез оценка" in text
+
+
 def test_a_truncated_history_says_so():
     messages = [ExportedMessage("Ти", "x")]
 

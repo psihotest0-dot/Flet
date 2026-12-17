@@ -536,6 +536,17 @@ class APIClient:
         )
         return Memory(**response.json())
 
+    async def rate_answer(self, message_id: str, rating: int) -> None:
+        """👍 (1) or 👎 (-1) for an answer, or 0 to take the rating back (P167).
+
+        404 (:class:`APIError`) for an answer that is gone (regenerated, deleted).
+        """
+        response = await self.client.put(
+            f"/messages/{message_id}/rating", json={"rating": rating}
+        )
+        _raise_for_status(response)
+        logger.info("Answer %s rated %d.", message_id[:8], rating)
+
     async def delete_memory(self, memory_id: str) -> None:
         """Delete a memory by its ID."""
         response = await self.client.delete(f"/memories/{memory_id}")

@@ -177,6 +177,8 @@ class ChatPairedMixin:
                     created_at=msg.created_at,
                     index=first + offset,
                     remembered=msg.remembered,
+                    message_id=msg.id,
+                    rating=msg.rating,
                 )
             self._oldest_id = shown[0].id
             # The reader is up in the old text, not at the end of the conversation.
@@ -308,6 +310,8 @@ class ChatPairedMixin:
                 notify=False,
                 created_at=msg.created_at,
                 remembered=msg.remembered,
+                message_id=msg.id,
+                rating=msg.rating,
             )
         self._tail_id = new[-1].id
         self._show_empty_state(False)

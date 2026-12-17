@@ -14,6 +14,7 @@ from datetime import datetime
 import flet as ft
 
 from api.client import APIClient
+from api.errors import APIError
 from api.models import Proposal
 from state.settings import DEFAULT_DISPLAY_NAME
 from views import theme
@@ -27,7 +28,9 @@ from views.ui_utils import (
     close_dialog,
     confirm_dialog,
     copy_text,
+    describe_error,
     is_mounted,
+    is_unexpected,
     open_dialog,
     open_url,
     safe_update,
@@ -54,6 +57,14 @@ MORE_BUTTON, MORE_WORD = "Още от книгата", "още"
 # The ``source_type`` of a passage of a book (search_documents); a memory or a concept
 # is not one, and "още" after them reads nothing on.
 BOOK_SOURCE_TYPES = {"text", "ocr"}
+# 👍/👎 over an answer (P167): data for the tone adapter (P162). A press of the chosen one
+# again takes the rating back.
+THUMB_UP_TIP, THUMB_DOWN_TIP = "Добър отговор", "Лош отговор"
+RATING_BACK_TIP = "Махни оценката"
+RATING_GONE_TEXT = (
+    "Този отговор вече го няма (заменен или изтрит) — презареди разговора."
+)
+RATING_FAILED_TEXT = "Оценката не е записана."
 
 
 class ChatMessage(ft.Column):
@@ -71,8 +82,15 @@ class ChatMessage(ft.Column):
         created_at: datetime | None = None,
         remembered: list[str] | None = None,
         on_answer: Callable[[ChatMessage, str], Awaitable[None]] | None = None,
+        message_id: str | None = None,
+        rating: int | None = None,
     ):
         super().__init__()
+        # The id of the stored message: an answer can be rated only with one (a streamed
+        # answer gets it when the turn has ended, ``set_message_id``).
+        self.message_id = message_id
+        self.rating = rating or 0
+        self._rating_busy = False
         # What a "Да" / "Не" button under this answer does: ``on_answer(self, word)``.
         self.on_answer = on_answer
         self.role = role
@@ -144,6 +162,14 @@ class ChatMessage(ft.Column):
                 visible=False,
             )
             top_controls.append(self.regenerate_btn)
+            self.thumb_up_btn = ft.IconButton(
+                icon_size=14, on_click=self._rate_up, visible=False
+            )
+            self.thumb_down_btn = ft.IconButton(
+                icon_size=14, on_click=self._rate_down, visible=False
+            )
+            top_controls += [self.thumb_up_btn, self.thumb_down_btn]
+            self._paint_rating()
 
         # Who answered, as the backend said at the end of the stream; empty until then
         # (the backend says nothing while it has no paid model).
@@ -260,6 +286,80 @@ class ChatMessage(ft.Column):
     async def _handle_regenerate(self, e):
         if self.on_regenerate and self.page_ref:
             self.page_ref.run_task(self.on_regenerate)
+
+    # ------------------------------------------------------------- 👍/👎 (P167)
+    def _paint_rating(self) -> None:
+        """The thumbs as the rating is: the chosen one filled, both only with an id."""
+        if not hasattr(self, "thumb_up_btn"):
+            return
+        shown = bool(self.message_id) and self.api_client is not None
+        for button, value, tip, on, off in (
+            (
+                self.thumb_up_btn,
+                1,
+                THUMB_UP_TIP,
+                ft.Icons.THUMB_UP,
+                ft.Icons.THUMB_UP_OUTLINED,
+            ),
+            (
+                self.thumb_down_btn,
+                -1,
+                THUMB_DOWN_TIP,
+                ft.Icons.THUMB_DOWN,
+                ft.Icons.THUMB_DOWN_OUTLINED,
+            ),
+        ):
+            chosen = self.rating == value
+            button.icon = on if chosen else off
+            button.icon_color = theme.ACCENT if chosen else None
+            button.tooltip = RATING_BACK_TIP if chosen else tip
+            button.visible = shown
+
+    def set_message_id(self, message_id: str | None) -> None:
+        """The id of the stored answer, known once its turn has ended: the thumbs show."""
+        self.message_id = message_id
+        self.rating = 0
+        self._paint_rating()
+        if hasattr(self, "thumb_up_btn"):
+            safe_update(self, self.thumb_up_btn, self.thumb_down_btn)
+
+    async def _rate_up(self, e) -> None:
+        await self.rate(1)
+
+    async def _rate_down(self, e) -> None:
+        await self.rate(-1)
+
+    async def rate(self, value: int) -> None:
+        """Keep 👍 (1) or 👎 (-1); the chosen one pressed again takes the rating back."""
+        if self._rating_busy or not self.message_id or self.api_client is None:
+            return
+        new = 0 if self.rating == value else value
+        self._rating_busy = True
+        try:
+            await self.api_client.rate_answer(self.message_id, new)
+        except Exception as ex:
+            if isinstance(ex, APIError) and ex.status == 404:
+                logger.info("The answer %s is gone; not rated.", self.message_id[:8])
+                self.message_id = None
+                self._paint_rating()
+                safe_update(self, self.thumb_up_btn, self.thumb_down_btn)
+                show_snackbar(self.page_ref, RATING_GONE_TEXT)
+            else:
+                logger.error(
+                    "Failed to rate answer %s: %s",
+                    self.message_id[:8],
+                    ex,
+                    exc_info=is_unexpected(ex),
+                )
+                show_snackbar(
+                    self.page_ref, f"{RATING_FAILED_TEXT} {describe_error(ex)}"
+                )
+            return
+        finally:
+            self._rating_busy = False
+        self.rating = new
+        self._paint_rating()
+        safe_update(self, self.thumb_up_btn, self.thumb_down_btn)
 
     def set_regenerate_visible(self, visible: bool):
         """ "Опитай отново" - and "Още от книгата" with it: both are for the last answer."""

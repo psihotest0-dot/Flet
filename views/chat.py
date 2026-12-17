@@ -969,6 +969,8 @@ class ChatView(
                 notify=False,
                 created_at=msg.created_at,
                 remembered=msg.remembered,
+                message_id=msg.id,
+                rating=msg.rating,
             )
 
         self._show_empty_state(not self.chat_list.controls)
@@ -1041,6 +1043,8 @@ class ChatView(
         created_at: datetime | None = None,
         index: int | None = None,
         remembered: list[str] | None = None,
+        message_id: str | None = None,
+        rating: int | None = None,
     ) -> ChatMessage:
         """Add a message to the list: at the end, or at ``index`` (older ones go above)."""
         is_user = role == "user"
@@ -1056,6 +1060,8 @@ class ChatView(
             created_at=created_at,
             remembered=remembered,
             on_answer=self.send_answer if not is_user else None,
+            message_id=message_id,
+            rating=rating,
         )
 
         container_wrapper = ft.Container(

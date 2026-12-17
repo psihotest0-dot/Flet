@@ -69,6 +69,7 @@ class ChatExportMixin:
                 model=message.model_label.value if message.model_label.visible else "",
                 sources=tuple(message.sources),
                 unfinished=message.error_text.visible or message.stopped_note.visible,
+                rating=message.rating,
             )
             for message in self._messages_on_screen()
             if message.text_value.strip()
