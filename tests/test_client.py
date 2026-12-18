@@ -966,6 +966,7 @@ async def test_a_chat_request_asks_to_be_told_that_it_waits(client):
         for ask in (
             "queue_events",
             "plan_events",
+            "noted_events",
             "status_events",
             "replace_events",
             "yes_events",
@@ -1350,6 +1351,7 @@ def _sse_response(*frames: bytes) -> httpx.Response:
                 "content": "Hi",
                 "queue_events": True,
                 "plan_events": True,
+                "noted_events": True,
                 "status_events": True,
                 "replace_events": True,
                 "yes_events": True,
@@ -1363,6 +1365,7 @@ def _sse_response(*frames: bytes) -> httpx.Response:
                 "session_id": "s1",
                 "queue_events": True,
                 "plan_events": True,
+                "noted_events": True,
                 "status_events": True,
                 "replace_events": True,
                 "yes_events": True,

@@ -11,6 +11,9 @@ into typed events, so that the chat never has to tell a dict from a string:
 * :class:`Queued` - the request waits for another reply in the same conversation;
 * :class:`Remembered` - the person's memories a planned answer used (only for a request
   that asked for them, ``plan_events``);
+* :class:`Noted` - the line "📅 Запомних: …" when the message told an event of the person's
+  future with its day that was kept (P154; only for a request that asked for it,
+  ``noted_events``);
 * :class:`Status` - what the reply is doing while no text shows ("Търся в книгите…";
   only for a request that asked for them, ``status_events``);
 * :class:`Replace` - the answer as it is stored, to show in place of all the text of the
@@ -89,6 +92,13 @@ class Remembered:
 
 
 @dataclass(frozen=True)
+class Noted:
+    """The event of the future the message told and the backend kept, as a line to show."""
+
+    text: str
+
+
+@dataclass(frozen=True)
 class Status:
     """What the reply is doing now; the next text, or the next status, takes its place."""
 
@@ -115,6 +125,7 @@ StreamEvent = (
     | Working
     | Queued
     | Remembered
+    | Noted
     | Status
     | Replace
     | AwaitsYes
@@ -187,6 +198,12 @@ def _status_frame(data: str) -> list[StreamEvent]:
     # it still says the backend is alive.
     text = (_string_field(data, "status") or "").strip()
     return [Status(text)] if text else [Working()]
+
+
+def _noted_frame(data: str) -> list[StreamEvent]:
+    # The event kept; a frame this client cannot read is not worth a failure.
+    text = (_string_field(data, "noted") or "").strip()
+    return [Noted(text)] if text else []
 
 
 def _replace_frame(data: str) -> list[StreamEvent]:
@@ -264,6 +281,8 @@ def parse_frame(event: str | None, data: str) -> list[StreamEvent]:
         return [Queued()]
     if event == "plan":
         return _plan_frame(data)
+    if event == "noted":
+        return _noted_frame(data)
     if event == "status":
         return _status_frame(data)
     if event == "replace":

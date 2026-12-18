@@ -71,6 +71,7 @@ SESSIONS_PATH = "/chat/sessions/"
 STREAM_ASKS: dict[str, bool] = {
     "queue_events": True,
     "plan_events": True,
+    "noted_events": True,
     "status_events": True,
     "replace_events": True,
     "yes_events": True,

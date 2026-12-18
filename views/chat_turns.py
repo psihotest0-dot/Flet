@@ -26,6 +26,7 @@ from api.limits import MESSAGE_TOKEN_LIMIT
 from api.stream import (
     AwaitsYes,
     ModelUsed,
+    Noted,
     Proposals,
     Queued,
     Remembered,
@@ -180,6 +181,9 @@ class ChatTurnsMixin:
                             continue
                         case Remembered(items):
                             chat_message.set_remembered(items)
+                            continue
+                        case Noted(text):
+                            chat_message.set_noted(text)
                             continue
                         case Replace(text):
                             # The answer as it is stored, in place of all the text of the

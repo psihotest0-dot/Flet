@@ -215,6 +215,11 @@ class ChatMessage(ft.Column):
         self.remembered_label = ft.Text(
             "", size=11, color=theme.MUTED, italic=True, selectable=True, visible=False
         )
+        # The event of the future the message told and the backend kept ("📅 Запомних: …",
+        # P154), quietly under the bubble; only as the stream tells it, never from the history.
+        self.noted_label = ft.Text(
+            "", size=11, color=theme.MUTED, italic=True, selectable=True, visible=False
+        )
         self.stopped_note = ft.Text(
             STOPPED_NOTE, size=11, color=theme.MUTED, visible=False
         )
@@ -237,6 +242,7 @@ class ChatMessage(ft.Column):
             self.top_row,
             self.msg_container,
             self.remembered_label,
+            self.noted_label,
             self.error_text,
             self.stopped_note,
             self.activity_indicator,
@@ -477,6 +483,15 @@ class ChatMessage(ft.Column):
         """Show the person's memories this answer used, as the stream told them."""
         if self._render_remembered(remembered):
             safe_update(self, self.remembered_label)
+
+    def set_noted(self, text: str) -> None:
+        """Show the event of the future the backend kept from the person's message."""
+        text = text.strip() if isinstance(text, str) else ""
+        if self.role == "user" or not text:
+            return
+        self.noted_label.value = text
+        self.noted_label.visible = True
+        safe_update(self, self.noted_label)
 
     def set_model(self, who: dict) -> None:
         """Show who gave this answer: the cloud (with the model) or this computer."""
