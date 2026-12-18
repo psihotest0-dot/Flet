@@ -29,7 +29,9 @@ def test_the_noted_frame_gives_the_line():
     assert parse_frame("noted", '{"noted": "' + LINE + '"}') == [Noted(LINE)]
 
 
-@pytest.mark.parametrize("data", ["not json", "[]", '{"noted": 5}', '{"noted": "  "}', "{}"])
+@pytest.mark.parametrize(
+    "data", ["not json", "[]", '{"noted": 5}', '{"noted": "  "}', "{}"]
+)
 def test_a_noted_frame_this_client_cannot_read_is_skipped(data):
     assert parse_frame("noted", data) == []
 
@@ -53,7 +55,11 @@ def test_the_line_shows_only_under_an_answer():
 @pytest.mark.asyncio
 async def test_the_stream_shows_the_line_under_the_answer(mock_page, mock_api_client):
     save_settings(
-        Settings(user_id="user-1", session_id=CHAT, chat_sessions=[{"id": CHAT, "name": "Чат"}])
+        Settings(
+            user_id="user-1",
+            session_id=CHAT,
+            chat_sessions=[{"id": CHAT, "name": "Чат"}],
+        )
     )
     view = ChatView(mock_page, mock_api_client)
     view.update = MagicMock()
