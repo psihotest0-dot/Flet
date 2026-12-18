@@ -2,16 +2,18 @@
 
 The backend keeps an important event with its day the person told of (P154) and says so
 with ``event: noted`` in the stream (only when the request asks with ``noted_events``).
-The app shows the line quietly under the answer; the history does not keep it.
+The app shows the line quietly under the answer; ``GET /messages`` gives it back as
+``noted`` on that answer, so a reload keeps it.
 """
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from api.client import STREAM_ASKS
+from api.models import Message
 from api.stream import Noted, TextChunk, parse_frame
 from state.settings import Settings, save_settings
 from views.chat import ChatView
@@ -76,3 +78,74 @@ async def test_the_stream_shows_the_line_under_the_answer(mock_page, mock_api_cl
     answer = view._last_assistant_msg
     assert answer.text_value == "Успех утре!", "the frame is not shown as text"
     assert answer.noted_label.value == LINE
+
+
+def history() -> list[Message]:
+    """``GET /messages`` as the backend gives it: ``noted`` only on that one answer."""
+    return [
+        Message.model_validate(m)
+        for m in [
+            {"id": "q-1", "role": "user", "content": "в понеделник съм на скенер"},
+            {"id": "a-1", "role": "assistant", "content": "Успех!", "noted": LINE},
+            {"id": "q-2", "role": "user", "content": "как си?"},
+            {"id": "a-2", "role": "assistant", "content": "Добре съм."},
+        ]
+    ]
+
+
+def labels(view) -> dict[str, str | None]:
+    """The line under each message on the screen, by its text; ``None`` for none."""
+    shown = {}
+    for row in view.chat_list.controls:
+        message = getattr(getattr(row, "controls", [None])[0], "content", None)
+        if isinstance(message, ChatMessage):
+            label = message.noted_label
+            shown[message.text_value] = label.value if label.visible else None
+    return shown
+
+
+@pytest.mark.asyncio
+async def test_a_reload_shows_the_line_again(mock_page, mock_api_client):
+    mock_api_client.get_messages = AsyncMock(return_value=history())
+    save_settings(
+        Settings(
+            user_id="user-1",
+            session_id=CHAT,
+            chat_sessions=[{"id": CHAT, "name": "Чат"}],
+        )
+    )
+    view = ChatView(mock_page, mock_api_client)
+    view.update = MagicMock()
+    view.scroll_to_bottom = MagicMock()
+
+    await view.load_history()
+
+    assert labels(view) == {
+        "в понеделник съм на скенер": None,
+        "Успех!": LINE,
+        "как си?": None,
+        "Добре съм.": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_messages_from_the_other_channel_show_the_line(
+    mock_page, mock_api_client
+):
+    mock_api_client.get_messages = AsyncMock(return_value=[])
+    save_settings(
+        Settings(
+            user_id="user-1",
+            session_id=CHAT,
+            chat_sessions=[{"id": CHAT, "name": "Чат"}],
+        )
+    )
+    view = ChatView(mock_page, mock_api_client)
+    view.update = MagicMock()
+    view.scroll_to_bottom = MagicMock()
+
+    view._append_new(history())
+
+    shown = labels(view)
+    assert shown["Успех!"] == LINE
+    assert shown["Добре съм."] is None

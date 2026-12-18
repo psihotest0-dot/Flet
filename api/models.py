@@ -39,6 +39,9 @@ class Message(BaseModel):
     remembered: list[str] | None = None
     # 👍 (1) or 👎 (-1) the answer was given (P167); ``None`` for none.
     rating: int | None = None
+    # The line "📅 Запомних: …" under the answer to a message that told an event of the
+    # future the backend kept (P154); ``None`` for every other message.
+    noted: str | None = None
 
 
 class TelegramSession(BaseModel):

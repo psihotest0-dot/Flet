@@ -84,6 +84,7 @@ class ChatMessage(ft.Column):
         on_answer: Callable[[ChatMessage, str], Awaitable[None]] | None = None,
         message_id: str | None = None,
         rating: int | None = None,
+        noted: str | None = None,
     ):
         super().__init__()
         # The id of the stored message: an answer can be rated only with one (a streamed
@@ -216,7 +217,7 @@ class ChatMessage(ft.Column):
             "", size=11, color=theme.MUTED, italic=True, selectable=True, visible=False
         )
         # The event of the future the message told and the backend kept ("📅 Запомних: …",
-        # P154), quietly under the bubble; only as the stream tells it, never from the history.
+        # P154), quietly under the bubble; as the stream tells it, and from the history.
         self.noted_label = ft.Text(
             "", size=11, color=theme.MUTED, italic=True, selectable=True, visible=False
         )
@@ -255,6 +256,7 @@ class ChatMessage(ft.Column):
         # row goes out in the patch that adds it, without an update of its own.
         self._render_sources()
         self._render_remembered(remembered)
+        self._render_noted(noted)
 
     def _shown(self, text: str) -> str:
         """What the Markdown control draws: Lili's images only as links."""
@@ -484,14 +486,19 @@ class ChatMessage(ft.Column):
         if self._render_remembered(remembered):
             safe_update(self, self.remembered_label)
 
-    def set_noted(self, text: str) -> None:
-        """Show the event of the future the backend kept from the person's message."""
+    def _render_noted(self, text: str | None) -> bool:
+        """Put the line of the event kept into its label; False when there is none."""
         text = text.strip() if isinstance(text, str) else ""
         if self.role == "user" or not text:
-            return
+            return False
         self.noted_label.value = text
         self.noted_label.visible = True
-        safe_update(self, self.noted_label)
+        return True
+
+    def set_noted(self, text: str) -> None:
+        """Show the event of the future the backend kept from the person's message."""
+        if self._render_noted(text):
+            safe_update(self, self.noted_label)
 
     def set_model(self, who: dict) -> None:
         """Show who gave this answer: the cloud (with the model) or this computer."""
