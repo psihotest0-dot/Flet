@@ -16,18 +16,26 @@ from helpers import tab_labels, tab_view
 import main as main_module
 from api.client import APIClient
 from api.errors import APIError
-from api.models import DiaryEntry
+from api.models import DiaryEntry, Relation
 from views import diary as diary_module
 from views import ui_utils as ui_utils_module
 from views.diary import (
     CORRECTION_LABEL,
     EMPTY_TEXT,
+    ENTRIES_TITLE,
+    NO_THOUGHTS_TEXT,
     OLD_BACKEND_TEXT,
     PRAISE_LABEL,
+    RELATION_TITLE,
+    REPROACH_LABEL,
+    RESET_LABEL,
+    THOUGHTS_OFF_TEXT,
+    THOUGHTS_TITLE,
     DiaryView,
     entries_label,
     entry_heading,
     kind_label,
+    level_line,
 )
 
 USER_ID = "123e4567-e89b-12d3-a456-426614174000"
@@ -142,6 +150,10 @@ def make_api(entries=None):
         return_value=[DiaryEntry(**e) for e in (entries or [])]
     )
     api_client.delete_diary_entry = AsyncMock()
+    # A backend without the relationship: the entries alone (the tests below add it).
+    api_client.get_relation = AsyncMock(side_effect=APIError(404, "404 page not found"))
+    api_client.set_reproach = AsyncMock()
+    api_client.reset_relation = AsyncMock()
     return api_client
 
 
@@ -388,3 +400,232 @@ async def test_flet_accepts_the_view_and_its_cards():
 
     assert connection.sent, "loading changed nothing on the screen"
     assert len(card_texts(view)) == 2
+
+
+# ---------------------------------------------------------- the relationship (P163)
+RELATION = {
+    "enabled": True,
+    "level": 2,
+    "since": "2026-12-08",
+    "reproach": False,
+    "picture": {"made_on": "2026-12-19", "text": "I value his honesty."},
+    "thoughts": [
+        {"day": "2026-12-20", "text": "He trusted me with his worry."},
+        {"day": "2026-12-19", "text": "I like how he laughs at himself."},
+    ],
+}
+
+
+def texts_of(controls) -> list[str]:
+    """Every text on the screen, in order (cards and rows opened)."""
+    out = []
+    for c in controls:
+        if isinstance(c, ft.Text):
+            out.append(c.value)
+        elif isinstance(c, ft.Switch):
+            out.append(f"switch:{c.label}:{c.value}")
+        elif isinstance(c, ft.OutlinedButton):
+            out.append(f"button:{c.content}")
+        elif isinstance(c, ft.Container) and c.content is not None:
+            out.extend(texts_of([c.content]))
+        elif isinstance(c, (ft.Column, ft.Row)):
+            out.extend(texts_of(c.controls))
+    return out
+
+
+def find(controls, kind):
+    for c in controls:
+        if isinstance(c, kind):
+            return c
+        inner = []
+        if isinstance(c, ft.Container) and c.content is not None:
+            inner = [c.content]
+        elif isinstance(c, (ft.Column, ft.Row)):
+            inner = c.controls
+        if (found := find(inner, kind)) is not None:
+            return found
+    return None
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_the_relationship_is_read_switched_and_reset_with_the_user(client):
+    respx.get(f"{BASE}/relation").mock(return_value=httpx.Response(200, json=RELATION))
+    put = respx.put(f"{BASE}/relation/reproach").mock(return_value=httpx.Response(204))
+    reset = respx.post(f"{BASE}/relation/reset").mock(return_value=httpx.Response(204))
+
+    relation = await client.get_relation()
+    await client.set_reproach(False)
+    assert put.calls.last.request.content == b'{"on":false}'
+    await client.set_reproach(True)
+    await client.reset_relation()
+
+    assert relation.level == 2
+    assert relation.picture.text == "I value his honesty."
+    assert [t.day.day for t in relation.thoughts] == [20, 19]
+    assert put.calls.last.request.headers["X-User-ID"] == USER_ID
+    assert put.calls.last.request.content == b'{"on":true}'
+    assert reset.calls.last.request.headers["X-User-ID"] == USER_ID
+
+
+def test_the_line_of_the_level():
+    assert (
+        level_line(Relation(**RELATION))
+        == "Ниво 2 — по-близки от приятели (от 08.12.2026)"
+    )
+    assert level_line(Relation()) == "Ниво 1 — приятелка"
+
+
+@pytest.mark.asyncio
+async def test_the_relationship_shows_above_the_entries(mock_page):
+
+    api_client = make_api([CORRECTION])
+    api_client.get_relation = AsyncMock(return_value=Relation(**RELATION))
+    view = DiaryView(mock_page, api_client)
+
+    await view.load()
+
+    texts = texts_of(view.list_column.controls)
+    assert texts[0] == RELATION_TITLE
+    assert "Ниво 2 — по-близки от приятели (от 08.12.2026)" in texts
+    assert f"switch:{REPROACH_LABEL}:False" in texts
+    assert f"button:{RESET_LABEL}" in texts
+    assert "I value his honesty." in texts
+    i = texts.index(THOUGHTS_TITLE)
+    assert texts[i + 1 : i + 5] == [
+        "20.12.2026",
+        "He trusted me with his worry.",
+        "19.12.2026",
+        "I like how he laughs at himself.",
+    ], "in English, as she wrote them, the newest first"
+    assert texts.index(ENTRIES_TITLE) > i
+    assert "Ти: „не измисляй книги“" in texts
+    assert THOUGHTS_OFF_TEXT not in texts
+    assert view.count.value == "1 запис"
+
+
+@pytest.mark.asyncio
+async def test_no_thoughts_yet_and_the_thoughts_off(mock_page):
+
+    api_client = make_api()
+    api_client.get_relation = AsyncMock(return_value=Relation(enabled=False))
+    view = DiaryView(mock_page, api_client)
+
+    await view.load()
+
+    texts = texts_of(view.list_column.controls)
+    assert NO_THOUGHTS_TEXT in texts
+    assert THOUGHTS_OFF_TEXT in texts
+    assert EMPTY_TEXT in texts, "the empty diary is still said"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error", [APIError(404, "x"), APIError(500, "boom"), httpx.ConnectError("x")]
+)
+async def test_without_the_relationship_the_entries_stay(mock_page, error):
+    api_client = make_api([CORRECTION])
+    api_client.get_relation = AsyncMock(side_effect=error)
+    view = DiaryView(mock_page, api_client)
+
+    await view.load()
+
+    assert len(card_texts(view)) == 1
+    assert view.notice.visible is False
+
+
+@pytest.mark.asyncio
+async def test_the_switch_turns_the_reproaches_and_reads_again(mock_page, snackbars):
+
+    api_client = make_api()
+    api_client.get_relation = AsyncMock(return_value=Relation(**RELATION))
+    view = DiaryView(mock_page, api_client)
+    await view.load()
+
+    switch = find(view.list_column.controls, ft.Switch)
+    for value in (True, False):
+        switch.on_change(SimpleNamespace(control=SimpleNamespace(value=value)))
+        task, on = mock_page.run_task.call_args.args
+        assert task == view.set_reproach and on is value
+
+    await view.set_reproach(True)
+    api_client.set_reproach.assert_awaited_once_with(True)
+    assert snackbars.call_args.kwargs == {"success": True}
+    assert api_client.get_relation.await_count == 2, (
+        "read again: the switch shows the backend"
+    )
+
+    api_client.set_reproach = AsyncMock(side_effect=APIError(500, "boom"))
+    await view.set_reproach(False)
+    assert "success" not in snackbars.call_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("yes", [True, False])
+async def test_the_reset_asks_first(mock_page, snackbars, monkeypatch, yes):
+    confirm = AsyncMock(return_value=yes)
+    monkeypatch.setattr(diary_module, "confirm_dialog", confirm)
+    api_client = make_api()
+    view = DiaryView(mock_page, api_client)
+
+    await view.reset_relation()
+
+    assert "от ниво 1" in confirm.call_args.args[2]
+    if yes:
+        api_client.reset_relation.assert_awaited_once()
+        api_client.list_diary.assert_awaited_once()
+        assert snackbars.call_args.kwargs == {"success": True}
+    else:
+        api_client.reset_relation.assert_not_awaited()
+        snackbars.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_reset_says_so_and_reads_nothing(
+    mock_page, snackbars, monkeypatch
+):
+    monkeypatch.setattr(diary_module, "confirm_dialog", AsyncMock(return_value=True))
+    api_client = make_api()
+    api_client.reset_relation = AsyncMock(side_effect=APIError(500, "boom"))
+    view = DiaryView(mock_page, api_client)
+
+    await view.reset_relation()
+
+    snackbars.assert_called_once()
+    assert "success" not in snackbars.call_args.kwargs
+    api_client.list_diary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_overtaken_load_does_not_show_its_relationship(mock_page):
+    api_client = make_api([CORRECTION])
+    view = DiaryView(mock_page, api_client)
+
+    async def slow(*_a):
+        view._load_seq += 1  # another load started while this one waited
+        return Relation(**RELATION)
+
+    api_client.get_relation = AsyncMock(side_effect=slow)
+
+    await view.load()
+
+    assert view.relation is None
+    assert RELATION_TITLE not in texts_of(view.list_column.controls)
+
+
+@pytest.mark.asyncio
+async def test_flet_accepts_the_relationship():
+    from helpers import real_session
+
+    session, connection = real_session()
+    page = session.page
+    api_client = make_api([CORRECTION])
+    api_client.get_relation = AsyncMock(return_value=Relation(**RELATION))
+    view = DiaryView(page, api_client)
+    page.add(view)
+    connection.sent.clear()
+
+    await view.load()
+
+    assert connection.sent
+    assert find(view.list_column.controls, ft.Switch) is not None

@@ -270,6 +270,36 @@ DIARY_PRAISE = "praise"
 DIARY_CORRECTION = "correction"
 
 
+class RelationThought(BaseModel):
+    """One of Lili's private thoughts about the user, of the day it is about. The
+    backend's nightly job writes it in English (the local model's Bulgarian breaks
+    when it speaks of feelings); the app shows it as it is."""
+
+    day: date | None = None
+    text: str = ""
+
+
+class RelationPicture(BaseModel):
+    """Her picture of the user, made once a week from her thoughts (English)."""
+
+    made_on: date | None = None
+    text: str = ""
+
+
+class Relation(BaseModel):
+    """The relationship (the backend's P163, ``GET /relation``): the level and since
+    when, the user's switch of the reproaches, her picture of him and her thoughts,
+    the newest first. ``enabled`` is false while the backend writes no new thoughts
+    (``RELATION_THOUGHTS_ENABLED``)."""
+
+    enabled: bool = False
+    level: int = 1
+    since: date | None = None
+    reproach: bool = False
+    picture: RelationPicture | None = None
+    thoughts: list[RelationThought] = []
+
+
 class DiaryEntry(BaseModel):
     """An entry of Lili's diary (the backend's P112): what she learned about herself.
 

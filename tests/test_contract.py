@@ -62,6 +62,7 @@ from api.models import (
     OracleDecision,
     OracleDecisionPage,
     Proposal,
+    Relation,
     Rule,
     SessionBook,
     StandingBill,
@@ -210,6 +211,10 @@ CASES = [
     case("delete_rule", "plain", lambda c, d: c.delete_rule(4)),
     case("list_diary", "plain", lambda c, d: c.list_diary()),
     case("delete_diary_entry", "plain", lambda c, d: c.delete_diary_entry(ID)),
+    case("get_relation", "plain", lambda c, d: c.get_relation()),
+    case("set_reproach", "on", lambda c, d: c.set_reproach(True)),
+    case("set_reproach", "off", lambda c, d: c.set_reproach(False)),
+    case("reset_relation", "plain", lambda c, d: c.reset_relation()),
     case("list_bills", "plain", lambda c, d: c.list_bills()),
     case("list_reminders", "plain", lambda c, d: c.list_reminders()),
     case("cancel_reminder", "plain", lambda c, d: c.cancel_reminder(7)),
@@ -363,6 +368,7 @@ PAIRS = [
     (UserFile, "UserFile"),
     (Rule, "Rule"),
     (DiaryEntry, "DiaryEntry"),
+    (Relation, "Relation"),
     (OracleDecision, "OracleEvaluation"),
     (OracleDecisionPage, "OracleDecisionList"),
     (IngestedFile, "IngestedFile"),
@@ -393,6 +399,8 @@ def assert_kept(value, given, schema, where="$"):
         # To the second: the model and the standard library may cut a fraction
         # longer than six digits differently.
         assert value.astimezone(UTC).replace(microsecond=0) == utc(given), where
+    elif schema.get("format") == "date":
+        assert value.isoformat() == given, where
     elif isinstance(value, BaseModel):
         for name, item in given.items():
             assert_kept(

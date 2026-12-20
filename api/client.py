@@ -41,6 +41,7 @@ from api.models import (
     Message,
     OracleDecisionPage,
     Proposal,
+    Relation,
     Reminder,
     Rule,
     SessionBook,
@@ -636,6 +637,25 @@ class APIClient:
         _raise_for_status(response)
         # The id only: the entry quotes the user's own words.
         logger.info("Diary entry %s deleted.", entry_id)
+
+    async def get_relation(self) -> Relation:
+        """The relationship: the level, the switch of the reproaches, her picture and
+        her thoughts about the user. A backend without it answers 404."""
+        response = await self._get("/relation")
+        return Relation(**response.json())
+
+    async def set_reproach(self, on: bool) -> None:
+        """Turn her reproaches (and the level going down) on or off."""
+        response = await self.client.put("/relation/reproach", json={"on": bool(on)})
+        _raise_for_status(response)
+        logger.info("Reproaches turned %s.", "on" if on else "off")
+
+    async def reset_relation(self) -> None:
+        """Start the relationship again: the level, the days, her thoughts and her
+        pictures go on the backend; the switch stays."""
+        response = await self.client.post("/relation/reset")
+        _raise_for_status(response)
+        logger.info("Relationship reset.")
 
     async def list_bills(self) -> Bills:
         """The kept bills (newest first) and the standing bills. A backend without
