@@ -18,6 +18,7 @@ from api.limits import (
     MAX_ATTACHMENTS,
     MAX_ATTACHMENTS_TOTAL_BYTES,
     MAX_DOCUMENT_BYTES,
+    MAX_PICTURE_MEGAPIXELS,
 )
 
 # Why a file is not taken, in the words of the user's screen; the first is also the
@@ -35,6 +36,10 @@ DOCUMENT_TOO_BIG_TEXT = (
 DOCUMENT_TEXT_TOO_BIG_TEXT = (
     f"текстът му е над {MAX_ATTACHMENT_BYTES >> 20} MB — качи го в библиотеката "
     "(таб „Файлове“) и поискай обобщение с „Анализ“"
+)
+DOCUMENT_PICTURE_TOO_BIG_TEXT = (
+    f"снимката е над {MAX_PICTURE_MEGAPIXELS} мегапиксела — намали резолюцията ѝ "
+    "и я прикачи пак"
 )
 DOCUMENT_UNREADABLE_TEXT = "този вид документ не мога да прочета"
 DOCUMENT_NO_TEXT = "в документа няма текст, който да прочета"

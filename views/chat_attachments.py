@@ -26,6 +26,7 @@ from api.models import ChatAttachment
 from views.attachments import (
     DOCUMENT_NO_TEXT,
     DOCUMENT_PASSWORD_TEXT,
+    DOCUMENT_PICTURE_TOO_BIG_TEXT,
     DOCUMENT_SLOW_TEXT,
     DOCUMENT_TEXT_TOO_BIG_TEXT,
     DOCUMENT_TOO_BIG_TEXT,
@@ -214,8 +215,14 @@ class ChatAttachmentsMixin:
         if isinstance(error, APIError):
             message = (error.message or "").lower()
             if error.status == 413:
-                if "document is over" in message:
+                # The backend answers 413 for more than a text too long (review
+                # 2026-12-19, #35): each reason has its own remedy.
+                if "too many pixels" in message:
+                    return DOCUMENT_PICTURE_TOO_BIG_TEXT
+                if "document is over" in message or "file is too large" in message:
                     return DOCUMENT_TOO_BIG_TEXT
+                if "archive expands" in message:
+                    return DOCUMENT_UNREADABLE_TEXT
                 return DOCUMENT_TEXT_TOO_BIG_TEXT
             if error.status == 415:
                 return DOCUMENT_UNREADABLE_TEXT

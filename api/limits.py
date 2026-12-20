@@ -33,6 +33,9 @@ MAX_ATTACHMENTS_TOTAL_BYTES = 4 * 1024 * 1024
 # ``attachments.MaxDocumentBytes``): the backend reads it as the library does and
 # attaches the text, which is bounded by MAX_ATTACHMENT_BYTES.
 MAX_DOCUMENT_BYTES = 50 << 20
+# The largest picture the backend reads by OCR (``ingest.MaxPicturePixels``): a bigger
+# one is refused with 413 "the picture has too many pixels", whatever its size in bytes.
+MAX_PICTURE_MEGAPIXELS = 60
 DOCUMENT_EXTENSIONS = frozenset(
     {".pdf", ".docx", ".epub", ".html", ".htm", ".xlsx", ".png", ".jpg", ".jpeg"}
 )

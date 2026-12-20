@@ -64,11 +64,6 @@ class DiaryView(ReadTab):
         super().__init__(page, api_client)
         self.data: list[DiaryEntry] = []
 
-    @property
-    def entries(self) -> list[DiaryEntry]:
-        """The entries as last read, the newest first."""
-        return self.data
-
     async def fetch(self) -> list[DiaryEntry]:
         return await self.api_client.list_diary()
 

@@ -20,6 +20,7 @@ from api.models import ChatAttachment
 from views.attachments import (
     DOCUMENT_NO_TEXT,
     DOCUMENT_PASSWORD_TEXT,
+    DOCUMENT_PICTURE_TOO_BIG_TEXT,
     DOCUMENT_SLOW_TEXT,
     DOCUMENT_TEXT_TOO_BIG_TEXT,
     DOCUMENT_TOO_BIG_TEXT,
@@ -191,6 +192,20 @@ async def test_a_document_too_big_is_refused_before_it_is_sent(
             DOCUMENT_TEXT_TOO_BIG_TEXT,
         ),
         (APIError(413, "the document is over 50 MB"), DOCUMENT_TOO_BIG_TEXT),
+        # the other 413s of the backend (review 2026-12-19, #35)
+        (
+            APIError(
+                413,
+                "the picture has too many pixels: 8000×8000 is 64 megapixels, at most 60",
+            ),
+            DOCUMENT_PICTURE_TOO_BIG_TEXT,
+        ),
+        (APIError(413, "file is too large"), DOCUMENT_TOO_BIG_TEXT),
+        (
+            APIError(413, "archive expands to more data than the allowed limit"),
+            DOCUMENT_UNREADABLE_TEXT,
+        ),
+        (APIError(413, "extracted text is too large"), DOCUMENT_TEXT_TOO_BIG_TEXT),
         (
             APIError(415, "this kind of document cannot be read"),
             DOCUMENT_UNREADABLE_TEXT,
