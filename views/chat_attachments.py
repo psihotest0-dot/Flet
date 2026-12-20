@@ -134,6 +134,9 @@ class ChatAttachmentsMixin:
         """Attach the chosen files; what cannot be attached is reported together at the end."""
         if not files:
             return
+        # The chat the files were picked in: a document can take minutes to read, and the person
+        # may open another chat meanwhile; the rest of the files went there (review 2026-12-19, #17).
+        session_id = self.session_id
         attached: list[str] = []
         problems: list[str] = []
         for picked in files:
@@ -148,13 +151,15 @@ class ChatAttachmentsMixin:
                     if size > MAX_DOCUMENT_BYTES:
                         raise NotAttachable(picked.name, DOCUMENT_TOO_BIG_TEXT)
                     show_snackbar(self.page_ref, f"Чета текста на „{picked.name}“…")
-                    await self._store_document(Path(picked.path), picked.name)
+                    await self._store_document(
+                        session_id, Path(picked.path), picked.name
+                    )
                 else:
                     if size > MAX_ATTACHMENT_BYTES:
                         raise NotAttachable(picked.name, FILE_TOO_BIG_TEXT)
                     raw = await asyncio.to_thread(Path(picked.path).read_bytes)
                     text = read_text_file(raw, picked.name)
-                    await self._store_attachment(picked.name, text)
+                    await self._store_attachment(session_id, picked.name, text)
             except NotAttachable as ex:
                 # The screen names the file; the log only says what kind it was.
                 logger.warning("Skipped %s: %s", file_kind(picked.name), ex.reason)
@@ -189,15 +194,17 @@ class ChatAttachmentsMixin:
         if problems:
             show_snackbar(self.page_ref, "Не са прикачени — " + "; ".join(problems))
 
-    async def _store_attachment(self, name: str, text: str) -> ChatAttachment:
-        """Send one file to the backend for the open conversation."""
-        return await self.api_client.upload_attachment(self.session_id, name, text)
+    async def _store_attachment(
+        self, session_id: str, name: str, text: str
+    ) -> ChatAttachment:
+        """Send one file to the backend for the conversation it was picked in."""
+        return await self.api_client.upload_attachment(session_id, name, text)
 
-    async def _store_document(self, path: Path, name: str) -> ChatAttachment:
+    async def _store_document(
+        self, session_id: str, path: Path, name: str
+    ) -> ChatAttachment:
         """Send one document to the backend, which attaches its text."""
-        return await self.api_client.upload_attachment_document(
-            self.session_id, path, name
-        )
+        return await self.api_client.upload_attachment_document(session_id, path, name)
 
     @staticmethod
     def _document_error_text(error: BaseException) -> str:
@@ -273,7 +280,7 @@ class ChatAttachmentsMixin:
         """Attach text as ``paste_N.ext``; the name, or None (and a message) if it failed."""
         name = paste_file_name(text, {a.name for a in self.attachments})
         try:
-            await self._store_attachment(name, text)
+            await self._store_attachment(self.session_id, name, text)
         except Exception as ex:
             logger.error(
                 "Failed to attach the pasted text: %s", ex, exc_info=is_unexpected(ex)

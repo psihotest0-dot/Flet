@@ -145,6 +145,29 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
 
 
 @pytest.mark.asyncio
+async def test_the_files_go_to_the_chat_they_were_picked_in(
+    view, mock_api_client, tmp_path
+):
+    """Another chat opened while a document is read: the rest still go to the first
+    (review 2026-12-19, #17)."""
+    view.session_id = "chat-a"
+
+    async def slow_read(session_id, path, name):
+        view.session_id = "chat-b"  # the person opened another chat meanwhile
+
+    mock_api_client.upload_attachment_document.side_effect = slow_read
+    files = [
+        picked(tmp_path, "доклад.pdf", b"%PDF-1.4 \x00 binary"),
+        picked(tmp_path, "main.go", b"package main\n"),
+    ]
+    with patch("views.chat_attachments.show_snackbar"):
+        await view.attach_files(files)
+
+    assert mock_api_client.upload_attachment_document.await_args.args[0] == "chat-a"
+    assert mock_api_client.upload_attachment.await_args.args[0] == "chat-a"
+
+
+@pytest.mark.asyncio
 async def test_a_document_too_big_is_refused_before_it_is_sent(
     view, mock_api_client, tmp_path
 ):
