@@ -19,6 +19,7 @@ from views.ui_utils import close_dialog, open_dialog, safe_update
 # The rows with dots: field of the settings -> (what it is, what it changes).
 PARTS = {
     "color": ("Основен цвят", "Бутоните и рамките"),
+    "background": ("Фон и букви", "Целият прозорец"),
     "lili_color": ("Лили", "Каквото пише Лили"),
     "your_color": ("Ти", "Твоите съобщения"),
     "tabs_color": ("Табове", "Отвореният таб"),
@@ -31,9 +32,11 @@ FOLLOW_MAIN_LABEL = "Като основния"
 DOT_ICONS = {FOLLOW_MAIN: ft.Icons.LINK, "plain": ft.Icons.TEXT_FIELDS}
 
 
-def color_label(color: str) -> str:
-    """What a choice is called: "Тюркоаз", "Като основния"."""
-    return FOLLOW_MAIN_LABEL if color == FOLLOW_MAIN else theme.SHADES[color].label
+def choice_label(field: str, choice: str) -> str:
+    """What a choice is called: "Тюркоаз", "Като основния", "По-мек"."""
+    if field == "background":
+        return theme.GROUNDS[choice].label
+    return FOLLOW_MAIN_LABEL if choice == FOLLOW_MAIN else theme.SHADES[choice].label
 
 
 class LookDialog:
@@ -126,12 +129,19 @@ class LookDialog:
         """The dots and the buttons as the settings are now (nothing is sent)."""
         now = self._now()
         for field, dots in self.dots.items():
-            self.chosen[field].value = color_label(now[field])
-            for color, dot in dots.items():
-                on = color == now[field]
-                dot.bgcolor = theme.shade(color, self.settings)
+            self.chosen[field].value = choice_label(field, now[field])
+            for choice, dot in dots.items():
+                on = choice == now[field]
                 dot.border = ft.Border.all(2, ft.Colors.ON_SURFACE) if on else None
-                dot.content.visible = on or color in DOT_ICONS
+                if field == "background":
+                    shades = theme.ground_shades(choice, self.settings)
+                    dot.bgcolor = shades["surface"]
+                    dot.content.color = shades["on_surface"]
+                    # Two of them are nearly the colour of the dialog.
+                    dot.border = dot.border or ft.Border.all(1, ft.Colors.OUTLINE)
+                else:
+                    dot.bgcolor = theme.shade(choice, self.settings)
+                    dot.content.visible = on or choice in DOT_ICONS
         self.names_switch.value = now["names_color"] == NAMES_OWN
         self.undo_btn.disabled = now == self._before
         self.default_btn.disabled = all(
@@ -157,15 +167,21 @@ class LookDialog:
         )
 
     def _dot(self, field: str, color: str) -> ft.Container:
-        """One colour to choose; ``_draw`` gives it its shade and the ring if it is on."""
+        """One colour to choose; ``_draw`` gives it its shade and the ring if it is on.
+
+        A background is a longer one, with letters on it.
+        """
+        ground = field == "background"
         icon = DOT_ICONS.get(color, ft.Icons.CHECK)
         return ft.Container(
-            ft.Icon(icon, size=16, color=ft.Colors.SURFACE),
-            width=28,
+            ft.Text("Аа", size=13)
+            if ground
+            else ft.Icon(icon, size=16, color=ft.Colors.SURFACE),
+            width=64 if ground else 28,
             height=28,
             border_radius=14,
             alignment=ft.Alignment.CENTER,
-            tooltip=color_label(color),
+            tooltip=choice_label(field, color),
             on_click=lambda e: self._choose(**{field: color}),
         )
 

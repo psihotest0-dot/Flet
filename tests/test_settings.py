@@ -251,6 +251,7 @@ def test_an_unknown_theme_falls_back_to_the_dark_one(raw):
 
 DEFAULT_COLORS = {
     "color": "blue",
+    "background": "standard",
     "lili_color": "pink",
     "your_color": "main",
     "tabs_color": "main",
@@ -264,6 +265,7 @@ def test_the_colours_are_the_usual_ones_unless_the_user_chose_others(
     assert load_settings().model_dump(include=set(DEFAULT_COLORS)) == DEFAULT_COLORS
     chosen = {
         "color": "teal",
+        "background": "warm",
         "lili_color": "gold",
         "your_color": "plain",
         "tabs_color": "pink",

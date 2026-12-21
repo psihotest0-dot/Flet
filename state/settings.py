@@ -43,6 +43,8 @@ NAMES_OWN = "own"
 LOOK: dict[str, tuple[str, tuple[str, ...]]] = {
     "theme": (THEME_DARK, THEMES),
     "color": ("blue", COLORS),
+    # The background of the window and the letters on it (``GROUNDS`` of the theme).
+    "background": ("standard", ("standard", "soft", "warm", "tinted")),
     "lili_color": ("pink", PART_COLORS),
     "your_color": (FOLLOW_MAIN, (FOLLOW_MAIN, *PART_COLORS)),
     "tabs_color": (FOLLOW_MAIN, (FOLLOW_MAIN, *PART_COLORS)),
@@ -148,6 +150,7 @@ class Settings(BaseModel):
     # The look (see LOOK); a file from before one of these was a choice does not have it.
     theme: str = LOOK["theme"][0]
     color: str = LOOK["color"][0]
+    background: str = LOOK["background"][0]
     lili_color: str = LOOK["lili_color"][0]
     your_color: str = LOOK["your_color"][0]
     tabs_color: str = LOOK["tabs_color"][0]

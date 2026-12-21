@@ -19,6 +19,7 @@ import pytest
 
 from state.settings import (
     COLORS,
+    LOOK,
     PART_COLORS,
     THEME_DARK,
     THEME_LIGHT,
@@ -69,12 +70,12 @@ def test_every_name_of_the_theme_module_is_a_role_or_a_toast_shade():
 
 
 # ---------------------------------------------------------------- the colours
-# What the client draws behind a text, dark and light, read from the screen on
-# 2026-12-22: the window and Lili's bubble. They do not depend on the main colour.
-WINDOW = ("#121212", "#FFFFFF")
-LILI_BUBBLE = ("#292929", "#EDEDED")
+BACKGROUNDS = LOOK["background"][1]
 # The least WCAG asks of a text of a normal size.
 READABLE = 4.5
+# ... and of a big one, an icon or a frame. The green of a success and the orange of a
+# warning are between the two on a light window: they are words of a status, not texts.
+SEEN = 3.0
 
 
 def contrast(one: str, other: str) -> float:
@@ -107,23 +108,81 @@ def test_every_colour_of_the_settings_has_a_name_and_shades_of_its_own():
     assert all(theme.SHADES[color].bubble for color in COLORS)
 
 
+@pytest.mark.parametrize("background", BACKGROUNDS)
 @pytest.mark.parametrize("color", PART_COLORS)
-def test_a_text_in_any_colour_reads_well_wherever_it_may_go(color):
+def test_a_text_in_any_colour_reads_well_wherever_it_may_go(color, background):
     for main in COLORS:
-        both = schemes(color=main, lili_color=color, your_color=color, tabs_color=color)
-        for i, scheme in enumerate(both):
-            assert contrast(scheme.secondary, LILI_BUBBLE[i]) >= READABLE
+        for scheme in schemes(
+            color=main,
+            background=background,
+            lili_color=color,
+            your_color=color,
+            tabs_color=color,
+            names_color="own",
+        ):
+            window, lilis_bubble = scheme.surface, scheme.surface_container_high
+            assert contrast(scheme.secondary, lilis_bubble) >= READABLE
             assert contrast(scheme.primary_fixed, scheme.primary_fixed_dim) >= READABLE
-            assert contrast(scheme.tertiary_fixed, WINDOW[i]) >= READABLE
+            assert contrast(scheme.tertiary_fixed, window) >= READABLE
+            assert contrast(scheme.secondary_fixed, window) >= READABLE
+            assert contrast(scheme.secondary_fixed_dim, window) >= READABLE
 
 
-@pytest.mark.parametrize("names", ["muted", "own"])
-@pytest.mark.parametrize("color", PART_COLORS)
-def test_a_name_reads_well_on_the_window(color, names):
-    both = schemes(lili_color=color, your_color=color, names_color=names)
-    for i, scheme in enumerate(both):
-        assert contrast(scheme.secondary_fixed, WINDOW[i]) >= READABLE
-        assert contrast(scheme.secondary_fixed_dim, WINDOW[i]) >= READABLE
+@pytest.mark.parametrize("background", BACKGROUNDS)
+@pytest.mark.parametrize("main", COLORS)
+def test_the_letters_read_well_on_everything_of_their_background(main, background):
+    # OK, the attention colour and the error one, as the client draws them.
+    statuses = (
+        ("#388E3C", "#FFB74D", "#FFB4AB"),
+        ("#388E3C", "#E65100", "#BA1A1A"),
+    )
+    both = schemes(color=main, background=background)
+    for scheme, status in zip(both, statuses, strict=True):
+        for role in theme.SURFACES:
+            if role.startswith("surface_container"):
+                under = getattr(scheme, role)
+                assert contrast(scheme.on_surface, under) >= READABLE
+                assert contrast(scheme.on_surface_variant, under) >= READABLE
+        for under in (scheme.surface, scheme.surface_container):
+            assert all(contrast(color, under) >= SEEN for color in status)
+
+
+def test_every_background_of_the_settings_has_a_name():
+    assert tuple(theme.GROUNDS) == BACKGROUNDS
+    assert len({ground.label for ground in theme.GROUNDS.values()}) == len(BACKGROUNDS)
+
+
+def test_the_standard_background_is_what_the_client_draws_by_itself():
+    for i, scheme in enumerate(schemes(color="green")):
+        drawn = {role: getattr(scheme, role) for role in theme.SURFACES}
+        assert drawn == {role: pair[i] for role, pair in theme.SURFACES.items()}
+        assert scheme.on_surface == ("#E7E7E7", "#1B1B1B")[i]
+
+
+def test_the_tinted_background_takes_from_the_main_colour():
+    green, purple = (
+        schemes(color=color, background="tinted")[0].surface
+        for color in ("green", "purple")
+    )
+
+    assert len({green, purple, "#121212"}) == 3
+
+
+@pytest.mark.parametrize("make", [theme.dark_theme, theme.light_theme])
+def test_the_window_and_a_plain_text_follow_the_background(make):
+    # Seen in the real window: the scheme alone changes the cards and the dialogs, and
+    # leaves the window and every text without a colour of its own as they were.
+    warm = make(Settings(background="warm"))
+
+    assert warm.scaffold_bgcolor == warm.color_scheme.surface
+    for field in dataclasses.fields(ft.TextTheme):
+        letters = getattr(warm.text_theme, field.name).color
+        assert letters == warm.color_scheme.on_surface
+
+
+def test_plain_is_the_colour_of_the_letters_that_are_on():
+    for scheme in schemes(background="warm", lili_color="plain"):
+        assert scheme.secondary == scheme.on_surface
 
 
 def test_the_app_looks_as_it_did_until_something_is_chosen():

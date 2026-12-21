@@ -9,7 +9,7 @@ import pytest
 
 from state.settings import LOOK, Settings
 from views import theme
-from views.look_dialog import FIELDS, PARTS, LookDialog, color_label
+from views.look_dialog import FIELDS, PARTS, LookDialog, choice_label
 
 
 @pytest.fixture
@@ -36,10 +36,13 @@ def dialog(mock_page, settings, change):
     return look
 
 
+RING = ft.Border.all(2, ft.Colors.ON_SURFACE)
+
+
 def chosen(dialog) -> dict[str, list[str]]:
-    """Row -> the colours with a ring."""
+    """Row -> the choices with a ring."""
     return {
-        field: [color for color, dot in dots.items() if dot.border is not None]
+        field: [choice for choice, dot in dots.items() if dot.border == RING]
         for field, dots in dialog.dots.items()
     }
 
@@ -51,6 +54,7 @@ def test_it_offers_all_a_part_may_have_and_marks_what_is_on(dialog, mock_page):
     }
     assert chosen(dialog) == {
         "color": ["blue"],
+        "background": ["standard"],
         "lili_color": ["pink"],
         "your_color": ["main"],
         "tabs_color": ["main"],
@@ -119,6 +123,20 @@ def test_the_dots_stay_the_same_ones_after_a_choice(dialog):
     # A new dot under the cursor would take the next click with the old one.
     after = [dot for dots in dialog.dots.values() for dot in dots.values()]
     assert all(old is new for old, new in zip(before, after, strict=True))
+
+
+def test_a_background_is_shown_with_its_letters(dialog, settings):
+    warm = dialog.dots["background"]["warm"]
+    scheme = theme.dark_theme(Settings(background="warm")).color_scheme
+    assert (warm.bgcolor, warm.content.color) == (scheme.surface, scheme.on_surface)
+
+    warm.on_click(None)
+
+    assert settings.background == "warm"
+    assert chosen(dialog)["background"] == ["warm"]
+    assert dialog.chosen["background"].value == "Топъл"
+    # "As the letters" is as the letters of the new background.
+    assert dialog.dots["lili_color"]["plain"].bgcolor == scheme.on_surface
 
 
 def test_the_names_can_be_as_the_text_under_them(dialog, change):
@@ -193,5 +211,6 @@ def test_done_closes_it(dialog):
 
 
 def test_a_choice_has_a_name():
-    assert color_label("teal") == "Тюркоаз"
-    assert color_label("main") == "Като основния"
+    assert choice_label("color", "teal") == "Тюркоаз"
+    assert choice_label("tabs_color", "main") == "Като основния"
+    assert choice_label("background", "soft") == "По-мек"
