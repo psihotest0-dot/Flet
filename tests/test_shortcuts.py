@@ -12,7 +12,7 @@ from helpers import tab_view
 import main as main_module
 from state.settings import Settings, save_settings
 from views.chat import ChatView
-from views.shortcuts import NEW_CHAT, RENAME, STOP, shortcut_action
+from views.shortcuts import NEW_CHAT, RENAME, SEARCH, STOP, shortcut_action
 from views.ui_utils import close_dialog, has_open_dialog, open_dialog
 
 
@@ -44,6 +44,8 @@ def key(name, ctrl=False, shift=False, alt=False, meta=False):
         # The key of the Latin N is the Cyrillic letter on a Bulgarian layout.
         ("Н", True, NEW_CHAT),
         ("н", True, NEW_CHAT),
+        ("F", True, SEARCH),
+        ("Ф", True, SEARCH),
     ],
 )
 def test_the_keys_of_the_chat(name, ctrl, action):
@@ -54,6 +56,8 @@ def test_the_keys_of_the_chat(name, ctrl, action):
     "event",
     [
         key("N"),  # typing the letter n
+        key("F"),
+        key("F", ctrl=True, shift=True),
         key("Escape", ctrl=True),
         key("F2", shift=True),
         key("N", ctrl=True, shift=True),
@@ -123,6 +127,15 @@ def test_f2_asks_for_a_new_name(mock_page, mock_api_client):
     assert dialog.content.content.value == "Чат 1"
 
 
+def test_ctrl_f_opens_the_search(mock_page, mock_api_client):
+    view = make_view(mock_page, mock_api_client)
+
+    assert view.handle_key(key("F", ctrl=True)) is True
+
+    dialog = mock_page.show_dialog.call_args.args[0]
+    assert dialog.title.value == "Търсене в разговорите"
+
+
 def test_an_ordinary_key_is_left_to_the_field(mock_page, mock_api_client):
     view = make_view(mock_page, mock_api_client)
 
@@ -136,6 +149,7 @@ def test_the_keys_are_in_the_tooltips(mock_page, mock_api_client):
     view = make_view(mock_page, mock_api_client)
 
     assert "Ctrl+N" in view.new_chat_btn.tooltip
+    assert "Ctrl+F" in view.search_btn.tooltip
     assert "Esc" in view.stop_btn.tooltip
     assert "F2" in view.rename_item.content
 

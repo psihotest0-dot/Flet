@@ -3,7 +3,8 @@
 ``ChatView`` is one class in several files, so that none is longer than a screen can
 hold: this one has the state (``__init__``), the chats (open, new, delete), the model
 button, the history and the message field; the files of a conversation are in
-``views.chat_attachments``, the conversations shared with Telegram (their chats, older
+``views.chat_attachments``, what is typed and not sent in each chat in
+``views.chat_drafts``, the conversations shared with Telegram (their chats, older
 messages, what arrives meanwhile) in ``views.chat_paired``, the scrolling in
 ``views.chat_scroll`` and the sending, regenerating and stopping of an answer in
 ``views.chat_turns``.
@@ -41,6 +42,7 @@ from views.chat_archive import DELETE_FOR_GOOD, TO_ARCHIVE, ChatArchiveMixin
 from views.chat_attachments import ChatAttachmentsMixin
 from views.chat_bills import ChatBillsMixin
 from views.chat_book import ChatBookMixin
+from views.chat_drafts import ChatDraftsMixin
 from views.chat_export import ChatExportMixin
 from views.chat_message import ChatMessage
 from views.chat_modes import ChatModesMixin
@@ -55,7 +57,8 @@ from views.chat_scroll import SCROLL_EVENT_INTERVAL, ChatScrollMixin
 from views.chat_task import ChatTaskMixin
 from views.chat_turns import ChatTurnsMixin
 from views.emoji_picker import EmojiPicker
-from views.shortcuts import NEW_CHAT, RENAME, STOP, shortcut_action
+from views.search_dialog import SearchDialog
+from views.shortcuts import NEW_CHAT, RENAME, SEARCH, STOP, shortcut_action
 from views.ui_utils import (
     SETTINGS_NOT_SAVED_TEXT,
     Choice,
@@ -127,6 +130,7 @@ class ChatView(
     ChatAttachmentsMixin,
     ChatBillsMixin,
     ChatBookMixin,
+    ChatDraftsMixin,
     ChatModesMixin,
     ChatTaskMixin,
     ChatExportMixin,
@@ -170,6 +174,8 @@ class ChatView(
         self._stream_task: asyncio.Future | None = None
         # The files attached to the open conversation, newest first.
         self.attachments: list[ChatAttachment] = []
+        # What was typed and not sent in the chats that are not open (views.chat_drafts).
+        self._drafts: dict[str, str] = {}
         # What the input field held at the last change: a jump of thousands of
         # characters in one change is a paste (see on_input_change).
         self._input_text = ""
@@ -291,6 +297,11 @@ class ChatView(
             tooltip="Изтрий разговора (в архива или завинаги; чатът остава, празен)",
             on_click=self.on_delete_chat_click,
         )
+        self.search_btn = ft.IconButton(
+            icon=ft.Icons.SEARCH,
+            tooltip="Търсене в разговорите (Ctrl+F)",
+            on_click=self.on_search_click,
+        )
         # P107: the conversations "Изтрий" put in the archive (views.chat_archive).
         self.archive_btn = ft.IconButton(
             icon=ft.Icons.INVENTORY_2_OUTLINED,
@@ -341,7 +352,12 @@ class ChatView(
             controls=[
                 ft.Row([self.session_dropdown, self.more_btn], spacing=0),
                 ft.Row(
-                    [self.archive_btn, self.delete_chat_btn, self.new_chat_btn],
+                    [
+                        self.search_btn,
+                        self.archive_btn,
+                        self.delete_chat_btn,
+                        self.new_chat_btn,
+                    ],
                     spacing=0,
                 ),
             ],
@@ -515,7 +531,7 @@ class ChatView(
         """Re-key the dropdown so every option points at a real session id."""
         self.session_dropdown.options = self._dropdown_options(chats)
         self.session_dropdown.value = selected_id
-        safe_update(self, self.session_dropdown)
+        self._mark_drafts()
 
     def _cloud_mode(self) -> str:
         """The model the open conversation is sent to: "auto", "cloud" or "home"."""
@@ -577,6 +593,7 @@ class ChatView(
 
     def _activate_session(self, session_id: str, reload_history: bool = True) -> None:
         """Point the view at ``session_id`` and reload what belongs to it."""
+        self._swap_draft(session_id)
         self.session_id = session_id
         self._show_cloud_mode()
         self._reset_conversation()
@@ -724,9 +741,26 @@ class ChatView(
             self.page_ref.run_task(self.on_new_chat_click, None)
         elif action == RENAME:
             self.on_rename_click()
+        elif action == SEARCH:
+            self.on_search_click()
         else:
             return False
         return True
+
+    def on_search_click(self, e=None) -> None:
+        """Look for words in all the conversations (``views.search_dialog``)."""
+        SearchDialog(
+            self.page_ref,
+            self.api_client,
+            normalize_chat_sessions(self.settings),
+            self.display_name,
+            self._open_found_chat,
+        ).open()
+
+    async def _open_found_chat(self, session_id: str) -> None:
+        """Open a chat the search led to, as if it was picked from the list."""
+        self.session_dropdown.value = session_id
+        await self.on_session_change(None)
 
     def on_rename_click(self, e=None):
         """Ask for a new name of the open chat; only the name changes, never the id."""
@@ -877,6 +911,8 @@ class ChatView(
             )
 
         self._apply_session_options(normalize_chat_sessions(settings), new_id)
+        # The conversation is gone, not what was being written next.
+        self._move_draft(old_id, new_id)
         # The new session has no history to fetch, so only the screen is cleared.
         self._activate_session(new_id, reload_history=False)
         show_snackbar(
@@ -940,7 +976,12 @@ class ChatView(
             "Махане на чата от списъка",
             f"„{name}“ изчезва от списъка, а разговорът отива в архива (бутонът "
             "„Архив на разговорите“ горе): там можеш да го прочетеш или да го изтриеш "
-            "завинаги. Прикачените файлове се махат, спомените на Лили остават.",
+            "завинаги. Прикачените файлове се махат, спомените на Лили остават."
+            + (
+                " Започнатото съобщение в полето също се маха."
+                if (self.input_field.value or "").strip()
+                else ""
+            ),
             confirm_text="Махни го",
             destructive=False,
         ):
@@ -967,6 +1008,8 @@ class ChatView(
             old_id[:8],
             "archived" if archived else "it was empty",
         )
+        # What was typed goes with the chat, as the question said.
+        self._put_input(old_id, "")
         self._apply_session_options(normalize_chat_sessions(settings), next_id)
         self._activate_session(next_id)
         show_snackbar(

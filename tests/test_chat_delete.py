@@ -65,7 +65,12 @@ def test_chat_has_a_delete_button_next_to_new_chat(mock_page, mock_api_client):
     seed(CHAT_1)
     view = make_view(mock_page, mock_api_client)
     buttons = view.top_row.controls[-1].controls
-    assert buttons == [view.archive_btn, view.delete_chat_btn, view.new_chat_btn]
+    assert buttons == [
+        view.search_btn,
+        view.archive_btn,
+        view.delete_chat_btn,
+        view.new_chat_btn,
+    ]
 
 
 def test_delete_button_is_disabled_while_an_answer_streams(mock_page, mock_api_client):

@@ -264,6 +264,7 @@ class ChatAttachmentsMixin:
         if self._offering or len(text) - len(previous) < PASTE_THRESHOLD_CHARS:
             return
         pasted = inserted_text(previous, text)
+        session_id = self.session_id
         tokens = estimate_message_tokens(pasted)
         self._offering = True
         try:
@@ -279,8 +280,7 @@ class ChatAttachmentsMixin:
             if not accepted:
                 return
             if await self._attach_text_as_file(pasted):
-                self._set_input(previous)
-                safe_update(self, self.input_field)
+                self._put_input(session_id, previous)
         finally:
             self._offering = False
 
@@ -310,6 +310,7 @@ class ChatAttachmentsMixin:
         """
         if self._offering:
             return
+        session_id = self.session_id
         self._offering = True
         try:
             accepted = await confirm_dialog(
@@ -325,7 +326,6 @@ class ChatAttachmentsMixin:
                 return
             name = await self._attach_text_as_file(text)
             if name:
-                self._set_input(f"Виж прикачения файл {name}.")
-                safe_update(self, self.input_field)
+                self._put_input(session_id, f"Виж прикачения файл {name}.")
         finally:
             self._offering = False

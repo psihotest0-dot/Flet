@@ -295,8 +295,14 @@ class ChatTurnsMixin:
             error_text = describe_error(ex)
             chat_message.finalize_with_error(error_text)
             # After a StreamError the backend already has the user's turn, so
-            # putting it back in the input would only invite a duplicate.
-            if fallback_user_text and not isinstance(ex, StreamError):
+            # putting it back in the input would only invite a duplicate. What was
+            # typed while the answer was awaited is not written over: the message that
+            # failed stands on the screen with its "Опитай отново".
+            if (
+                fallback_user_text
+                and not isinstance(ex, StreamError)
+                and not (self.input_field.value or "").strip()
+            ):
                 self._set_input(fallback_user_text)
         else:
             if awaits_yes and not self._stop_generation:
