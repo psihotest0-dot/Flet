@@ -984,8 +984,20 @@ def test_the_app_installs_the_guard_once_the_window_is_built(start_app, mock_pag
 
 # ----------------------------------------------------------------------- theme
 def toggle_button(mock_page):
-    """The button that goes to the other theme: first of the actions, then settings."""
-    return mock_page.appbar.actions[0]
+    """The button that goes to the other theme: after the colours, before settings."""
+    return mock_page.appbar.actions[1]
+
+
+def color_menu(mock_page) -> dict[str, ft.PopupMenuItem]:
+    """The rows of the menu with the colours, by the name each one shows."""
+    return {
+        item.content.controls[1].value: item
+        for item in mock_page.appbar.actions[0].items
+    }
+
+
+def ticked(mock_page) -> list[str]:
+    return [name for name, item in color_menu(mock_page).items() if item.checked]
 
 
 @pytest.mark.parametrize(
@@ -1100,6 +1112,100 @@ def test_the_code_blocks_of_the_chat_follow_a_change_of_theme(start_app, mock_pa
     toggle_button(mock_page).on_click(None)
 
     assert old.md.code_theme == ft.MarkdownCodeTheme.ATOM_ONE_DARK
+
+
+def test_the_window_starts_in_the_colour_that_was_saved(start_app, mock_page):
+    save_settings(Settings(user_id=USER_ID, theme="light", color="teal"))
+
+    start_app()
+
+    assert mock_page.theme == theme.light_theme("teal")
+    assert mock_page.dark_theme == theme.dark_theme("teal")
+    assert ticked(mock_page) == ["Тюркоаз"]
+
+
+def test_the_menu_offers_every_colour_and_ticks_the_one_that_is_on(
+    start_app, mock_page
+):
+    save_settings(Settings(user_id=USER_ID))
+
+    start_app()
+
+    assert list(color_menu(mock_page)) == [label for label, _ in theme.PALETTE.values()]
+    assert ticked(mock_page) == ["Синьо"]
+
+
+def test_a_chosen_colour_is_put_on_the_window_and_kept(start_app, mock_page):
+    save_settings(Settings(user_id=USER_ID, session_id="s-1", theme="light"))
+    start_app()
+
+    color_menu(mock_page)["Лилаво"].on_click(None)
+
+    # Both themes: the sun and the moon keep the colour.
+    assert mock_page.theme == theme.light_theme("purple")
+    assert mock_page.dark_theme == theme.dark_theme("purple")
+    assert mock_page.theme_mode == ft.ThemeMode.LIGHT
+    assert ticked(mock_page) == ["Лилаво"]
+    mock_page.update.assert_called()
+    stored = load_settings()
+    assert (stored.color, stored.theme) == ("purple", "light")
+    # Only the colour changed: the identity is where it was.
+    assert (stored.user_id, stored.session_id) == (USER_ID, "s-1")
+
+    toggle_button(mock_page).on_click(None)
+
+    assert mock_page.dark_theme == theme.dark_theme("purple")
+    assert load_settings().color == "purple"
+
+
+def test_the_dots_of_the_colours_follow_the_theme(start_app, mock_page):
+    save_settings(Settings(user_id=USER_ID, color="teal"))
+    start_app()
+
+    def modes():
+        return {
+            item.content.controls[0].theme_mode
+            for item in color_menu(mock_page).values()
+        }
+
+    assert modes() == {ft.ThemeMode.DARK}
+
+    toggle_button(mock_page).on_click(None)
+
+    assert modes() == {ft.ThemeMode.LIGHT}
+    assert ticked(mock_page) == ["Тюркоаз"]
+
+
+def test_the_colour_that_is_on_is_not_saved_again(start_app, mock_page, monkeypatch):
+    save_settings(Settings(user_id=USER_ID))
+    start_app()
+    save = MagicMock(return_value=True)
+    monkeypatch.setattr(main_module, "save_settings", save)
+
+    color_menu(mock_page)["Синьо"].on_click(None)
+
+    save.assert_not_called()
+    assert ticked(mock_page) == ["Синьо"]
+
+
+def test_a_colour_that_could_not_be_saved_is_not_switched_to(
+    start_app, mock_page, monkeypatch, caplog
+):
+    save_settings(Settings(user_id=USER_ID))
+    tabs = start_app()
+    monkeypatch.setattr(main_module, "save_settings", lambda _settings: False)
+
+    with (
+        patch.object(main_module, "show_snackbar") as snackbar,
+        caplog.at_level(logging.ERROR),
+    ):
+        color_menu(mock_page)["Зелено"].on_click(None)
+
+    snackbar.assert_called_once()
+    assert mock_page.dark_theme == theme.dark_theme("blue")
+    assert tab_view(tabs, 0).settings.color == "blue"
+    assert ticked(mock_page) == ["Синьо"]
+    assert "The choice of the green color was not saved." in caplog.text
 
 
 # ------------------------------------------------------------------ connection

@@ -249,6 +249,32 @@ def test_an_unknown_theme_falls_back_to_the_dark_one(raw):
     assert Settings(theme=raw).theme == "dark"
 
 
+def test_the_colour_is_blue_unless_the_user_chose_another(mock_settings_file):
+    assert Settings().color == "blue"
+    assert load_settings().color == "blue"
+
+    save_settings(Settings(color="teal"))
+
+    assert load_settings().color == "teal"
+
+
+@pytest.mark.parametrize("raw", ["", "Teal", "#ff0000", None, True, 3, [], {"a": 1}])
+def test_an_unknown_colour_falls_back_to_blue(raw):
+    assert Settings(color=raw).color == "blue"
+
+
+def test_an_unusable_colour_in_the_file_does_not_cost_the_identity(mock_settings_file):
+    mock_settings_file.write_text(
+        json.dumps({"user_id": "u-1", "session_id": "s-1", "color": {"r": 255}}),
+        encoding="utf-8",
+    )
+
+    settings = load_settings()
+
+    assert (settings.user_id, settings.session_id) == ("u-1", "s-1")
+    assert settings.color == "blue"
+
+
 def test_a_file_from_before_the_light_theme_still_loads(mock_settings_file):
     mock_settings_file.write_text(
         json.dumps({"base_url": "http://example.com", "user_id": "u-1"}),
@@ -505,6 +531,7 @@ def test_restore_puts_every_field_back_into_the_same_object():
         cloud_modes={"s1": "cloud"},
         display_name="Иван",
         theme="light",
+        color="teal",
     )
     same_object = settings
     snapshot = settings.snapshot()
@@ -512,6 +539,7 @@ def test_restore_puts_every_field_back_into_the_same_object():
     settings.base_url = "http://127.0.0.1:9000"
     settings.display_name = "Мария"
     settings.theme = "dark"
+    settings.color = "green"
     settings.chat_sessions.append({"id": "s2", "name": "Чат 2"})
     settings.cloud_modes.clear()
     settings.restore(snapshot)
@@ -524,6 +552,7 @@ def test_restore_puts_every_field_back_into_the_same_object():
     assert settings.base_url == "http://localhost:8080"
     assert settings.display_name == "Иван"
     assert settings.theme == "light"
+    assert settings.color == "teal"
 
 
 def test_a_snapshot_does_not_follow_the_settings_it_was_taken_from():

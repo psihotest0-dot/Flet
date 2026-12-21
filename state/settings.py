@@ -31,6 +31,11 @@ THEME_LIGHT = "light"
 THEMES = (THEME_DARK, THEME_LIGHT)
 DEFAULT_THEME = THEME_DARK
 
+# The main colour of the window; what each one is called and looks like is in
+# ``views/theme.py`` (``PALETTE``). Blue is what the app always had.
+DEFAULT_COLOR = "blue"
+COLORS = (DEFAULT_COLOR, "cyan", "teal", "green", "purple")
+
 # Writes go one at a time. Flet 1.x runs every event handler on the event loop,
 # so two saves cannot overlap there any more; the lock stays for a save from a
 # thread (``asyncio.to_thread``, a test), where an interleaved write would cost
@@ -129,6 +134,8 @@ class Settings(BaseModel):
     cloud_modes: dict[str, str] = {}
     # One of THEMES; a file from before the light theme has none.
     theme: str = DEFAULT_THEME
+    # One of COLORS; a file from before the choice of a colour has none.
+    color: str = DEFAULT_COLOR
 
     def snapshot(self) -> Settings:
         """A copy of the settings, for ``restore`` after a change that was not saved."""
@@ -158,6 +165,11 @@ class Settings(BaseModel):
     @classmethod
     def _validate_theme(cls, value: Any) -> str:
         return value if value in THEMES else DEFAULT_THEME
+
+    @field_validator("color", mode="before")
+    @classmethod
+    def _validate_color(cls, value: Any) -> str:
+        return value if value in COLORS else DEFAULT_COLOR
 
     @field_validator("base_url", mode="before")
     @classmethod

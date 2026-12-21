@@ -195,7 +195,7 @@ def main(page: ft.Page):
     page.window.min_height = 520
 
     settings = load_settings()
-    theme.apply_theme(page, settings.theme)
+    theme.apply_theme(page, settings.theme, settings.color)
 
     # The stored user_id is the identity that owns the chat, memory and file
     # history on the backend, so it is reused verbatim. Minting a new one (or
@@ -388,26 +388,67 @@ def main(page: ft.Page):
         tooltip=theme_button_look(settings.theme)[1],
     )
 
-    def toggle_theme(e) -> None:
-        """Go to the other theme, and keep the choice for the next start."""
+    def change_look(field: str, wanted: str) -> bool:
+        """Set ``theme`` or ``color``, keep it for the next start, put it on the page.
+
+        ``False`` when it could not be saved: then nothing has changed. The caller
+        sends the page, together with what else follows from the choice.
+        """
         snapshot = settings.snapshot()
-        wanted = THEME_LIGHT if settings.theme == THEME_DARK else THEME_DARK
-        settings.theme = wanted
+        setattr(settings, field, wanted)
         if not save_settings(settings):
             settings.restore(snapshot)
-            # save_settings has logged the reason; this line says what was lost (the
-            # theme that was asked for: ``restore`` has put the old one back).
-            logger.error("The choice of the %s theme was not saved.", wanted)
+            # save_settings has logged the reason; this line says what was lost (what
+            # was asked for: ``restore`` has put the old one back).
+            logger.error("The choice of the %s %s was not saved.", wanted, field)
             show_snackbar(page, SETTINGS_NOT_SAVED_TEXT)
+            return False
+        logger.info("%s: %s.", field.capitalize(), wanted)
+        theme.apply_theme(page, settings.theme, settings.color)
+        return True
+
+    def toggle_theme(e) -> None:
+        """Go to the other theme."""
+        if not change_look(
+            "theme", THEME_LIGHT if settings.theme == THEME_DARK else THEME_DARK
+        ):
             return
-        logger.info("Theme: %s.", settings.theme)
-        theme.apply_theme(page, settings.theme)
         theme_button.icon, theme_button.tooltip = theme_button_look(settings.theme)
+        # The dots of the colours are drawn for one theme.
+        color_button.items = color_items()
         safe_update(page)
         # The one thing that does not follow the theme by itself.
         chat_view.restyle_messages()
 
     theme_button.on_click = toggle_theme
+
+    def color_items() -> list[ft.PopupMenuItem]:
+        """The menu with the colours: a dot, the name, a tick at the one that is on."""
+        return [
+            ft.PopupMenuItem(
+                content=ft.Row(
+                    [theme.swatch(color, settings.theme), ft.Text(label)], spacing=12
+                ),
+                checked=color == settings.color,
+                on_click=lambda e, color=color: choose_color(color),
+            )
+            for color, (label, _seed) in theme.PALETTE.items()
+        ]
+
+    color_button = ft.PopupMenuButton(
+        icon=ft.Icons.PALETTE,
+        tooltip="Цвят на прозореца",
+        menu_position=ft.PopupMenuPosition.UNDER,
+    )
+
+    def choose_color(color: str) -> None:
+        """Recolour the window; the colour that is on already is left alone."""
+        if color == settings.color or not change_look("color", color):
+            return
+        color_button.items = color_items()
+        safe_update(page)
+
+    color_button.items = color_items()
 
     async def power_off(e) -> None:
         """Close Lili and all the desktop shortcut started (views/power.py), after a yes."""
@@ -437,6 +478,7 @@ def main(page: ft.Page):
             [ft.Text("AI Agent"), status_pill], alignment=ft.MainAxisAlignment.START
         ),
         actions=[
+            color_button,
             theme_button,
             ft.IconButton(ft.Icons.SETTINGS, on_click=open_settings),
             ft.IconButton(
