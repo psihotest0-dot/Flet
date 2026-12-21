@@ -56,6 +56,10 @@ PAIRED_POLL_MAX_INTERVAL = 60.0
 # The first message that was on the screen before older ones were put above it: the
 # list is scrolled back to it, so the reader keeps their place.
 OLDER_ANCHOR_KEY = "older-anchor"
+# The client lays out only the rows near the visible ones, and cannot scroll to one it has
+# not laid out. While the reader is brought back it is told to keep this many pixels
+# around the visible part, which is the whole list.
+WHOLE_LIST_EXTENT = 1_000_000
 OLDER_BUTTON_TEXT = "Зареди по-стари съобщения"
 OLDER_HINT = f"Показани са последните {HISTORY_PAGE_SIZE} съобщения."
 # ``_tail_id`` of a conversation known to be empty; ``None`` is "not known yet".
@@ -167,7 +171,9 @@ class ChatPairedMixin:
             first = controls.index(self._older_row) + 1
             anchor = controls[first] if first < len(controls) else None
             if anchor is not None:
-                anchor.key = OLDER_ANCHOR_KEY
+                # A ``ScrollKey``: the client finds no control by a plain one.
+                anchor.key = ft.ScrollKey(OLDER_ANCHOR_KEY)
+                self.chat_list.cache_extent = WHOLE_LIST_EXTENT
             for offset, msg in enumerate(shown):
                 self.add_message(
                     msg.role or "user",
@@ -199,7 +205,10 @@ class ChatPairedMixin:
         safe_update(self)
 
     async def _keep_place(self, anchor: ft.Control) -> None:
-        """Scroll back to the message the reader was at, once the new rows are laid out."""
+        """Scroll back to the message the reader was at, once the new rows are laid out.
+
+        The whole list is laid out for that moment (``WHOLE_LIST_EXTENT``), and no longer.
+        """
         await asyncio.sleep(SCROLL_SETTLE_DELAY)
         try:
             if is_mounted(self.chat_list):
@@ -208,6 +217,8 @@ class ChatPairedMixin:
             logger.debug("The chat was not scrolled back to its place: %s", ex)
         finally:
             anchor.key = None
+            self.chat_list.cache_extent = None
+            safe_update(self, self.chat_list)
 
     # ---------------------------------------------- what arrives from Telegram
     def set_active(self, active: bool) -> None:

@@ -27,6 +27,7 @@ from views.chat_paired import (
     OLDER_HINT,
     PAIRED_POLL_INTERVAL,
     PAIRED_POLL_MAX_INTERVAL,
+    WHOLE_LIST_EXTENT,
     after_own_turns,
 )
 from views.chat_turns import ACTIVITY_QUEUED_TEXT, ACTIVITY_WORKING_TEXT
@@ -468,7 +469,12 @@ async def test_the_older_messages_come_above_the_shown_ones_and_the_reader_keeps
     )
     assert texts(view)[:6] == [f"text {n}" for n in (96, 97, 98, 99, 100, 102)]
     assert view._oldest_id == "m96"
-    assert first_shown_row.key == OLDER_ANCHOR_KEY, "the place to scroll back to"
+    assert first_shown_row.key == ft.ScrollKey(OLDER_ANCHOR_KEY), (
+        "the place to scroll back to; a plain key is not found"
+    )
+    assert view.chat_list.cache_extent == WHOLE_LIST_EXTENT, (
+        "the client scrolls only to a row it has laid out"
+    )
     mock_page.run_task.assert_any_call(view._keep_place, first_shown_row)
     assert view._follow_bottom is False
     # Fewer than a page came: the start of the conversation is on the screen.
@@ -573,8 +579,9 @@ async def test_there_is_nothing_to_ask_for_when_the_oldest_id_is_not_known(
 async def test_the_reader_is_scrolled_back_to_the_message_they_were_at(mock_page, api):
     view = make_view(mock_page, api)
     anchor = ft.Row()
-    anchor.key = OLDER_ANCHOR_KEY
+    anchor.key = ft.ScrollKey(OLDER_ANCHOR_KEY)
     view.chat_list.scroll_to = AsyncMock()
+    view.chat_list.cache_extent = WHOLE_LIST_EXTENT
 
     with patch("views.chat_paired.is_mounted", return_value=True):
         await view._keep_place(anchor)
@@ -583,6 +590,7 @@ async def test_the_reader_is_scrolled_back_to_the_message_they_were_at(mock_page
         scroll_key=OLDER_ANCHOR_KEY, duration=0
     )
     assert anchor.key is None, "the key was only for this scroll"
+    assert view.chat_list.cache_extent is None, "and so was laying out the whole list"
 
 
 @pytest.mark.asyncio
