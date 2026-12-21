@@ -18,6 +18,7 @@ from api.errors import APIError
 from api.models import Proposal
 from state.settings import DEFAULT_DISPLAY_NAME
 from views import theme
+from views.answer_way import AnswerWayDialog
 from views.links import WEB_PREFIXES, link_host, link_question
 from views.markdown_safety import disarm_images
 from views.proposals import ProposalCard
@@ -65,6 +66,13 @@ RATING_GONE_TEXT = (
     "Този отговор вече го няма (заменен или изтрит) — презареди разговора."
 )
 RATING_FAILED_TEXT = "Оценката не е записана."
+# The map of the answer (backend P174): the steps its message went through.
+WAY_TIP = "Как стигна до този отговор"
+WAY_MISSING_TEXT = (
+    "За този отговор няма записан път: даден е, преди сървърът да ги пази, "
+    "или вече го няма."
+)
+WAY_FAILED_TEXT = "Пътят на отговора не можа да се зареди."
 
 
 class ChatMessage(ft.Column):
@@ -92,6 +100,7 @@ class ChatMessage(ft.Column):
         self.message_id = message_id
         self.rating = rating or 0
         self._rating_busy = False
+        self._way_busy = False
         # What a "Да" / "Не" button under this answer does: ``on_answer(self, word)``.
         self.on_answer = on_answer
         self.role = role
@@ -169,7 +178,14 @@ class ChatMessage(ft.Column):
             self.thumb_down_btn = ft.IconButton(
                 icon_size=14, on_click=self._rate_down, visible=False
             )
-            top_controls += [self.thumb_up_btn, self.thumb_down_btn]
+            self.way_btn = ft.IconButton(
+                icon=ft.Icons.ROUTE_OUTLINED,
+                icon_size=14,
+                tooltip=WAY_TIP,
+                on_click=self._show_way,
+                visible=False,
+            )
+            top_controls += [self.thumb_up_btn, self.thumb_down_btn, self.way_btn]
             self._paint_rating()
 
         # Who answered, as the backend said at the end of the stream; empty until then
@@ -297,7 +313,10 @@ class ChatMessage(ft.Column):
 
     # ------------------------------------------------------------- 👍/👎 (P167)
     def _paint_rating(self) -> None:
-        """The thumbs as the rating is: the chosen one filled, both only with an id."""
+        """The thumbs as the rating is: the chosen one filled, both only with an id.
+
+        The button of the map stands by them and needs the same id.
+        """
         if not hasattr(self, "thumb_up_btn"):
             return
         shown = bool(self.message_id) and self.api_client is not None
@@ -322,14 +341,19 @@ class ChatMessage(ft.Column):
             button.icon_color = theme.ACCENT if chosen else None
             button.tooltip = RATING_BACK_TIP if chosen else tip
             button.visible = shown
+        self.way_btn.visible = shown
+
+    def _send_rating(self) -> None:
+        """Send the buttons :meth:`_paint_rating` drew."""
+        if hasattr(self, "thumb_up_btn"):
+            safe_update(self, self.thumb_up_btn, self.thumb_down_btn, self.way_btn)
 
     def set_message_id(self, message_id: str | None) -> None:
         """The id of the stored answer, known once its turn has ended: the thumbs show."""
         self.message_id = message_id
         self.rating = 0
         self._paint_rating()
-        if hasattr(self, "thumb_up_btn"):
-            safe_update(self, self.thumb_up_btn, self.thumb_down_btn)
+        self._send_rating()
 
     async def _rate_up(self, e) -> None:
         await self.rate(1)
@@ -350,7 +374,7 @@ class ChatMessage(ft.Column):
                 logger.info("The answer %s is gone; not rated.", self.message_id[:8])
                 self.message_id = None
                 self._paint_rating()
-                safe_update(self, self.thumb_up_btn, self.thumb_down_btn)
+                self._send_rating()
                 show_snackbar(self.page_ref, RATING_GONE_TEXT)
             else:
                 logger.error(
@@ -367,7 +391,32 @@ class ChatMessage(ft.Column):
             self._rating_busy = False
         self.rating = new
         self._paint_rating()
-        safe_update(self, self.thumb_up_btn, self.thumb_down_btn)
+        self._send_rating()
+
+    # ------------------------------------------------- the map of the answer (P174)
+    async def _show_way(self, e) -> None:
+        """Read the passport of this answer and open its map."""
+        message_id = self.message_id
+        if self._way_busy or not message_id or self.api_client is None:
+            return
+        self._way_busy = True
+        try:
+            way = await self.api_client.get_answer_way(message_id)
+        except Exception as ex:
+            if isinstance(ex, APIError) and ex.status == 404:
+                show_snackbar(self.page_ref, WAY_MISSING_TEXT)
+                return
+            logger.error(
+                "Failed to read the way of answer %s: %s",
+                message_id[:8],
+                ex,
+                exc_info=is_unexpected(ex),
+            )
+            show_snackbar(self.page_ref, f"{WAY_FAILED_TEXT} {describe_error(ex)}")
+            return
+        finally:
+            self._way_busy = False
+        AnswerWayDialog(self.page_ref, way).open()
 
     def set_regenerate_visible(self, visible: bool):
         """ "Опитай отново" - and "Още от книгата" with it: both are for the last answer."""

@@ -54,7 +54,9 @@ from api.models import (
     RULE_KIND,
     STYLE_KIND,
     WRITE_FILE_KIND,
+    AnswerWay,
     ChatAttachment,
+    CodeVersion,
     DiaryEntry,
     IngestedFile,
     Memory,
@@ -71,6 +73,11 @@ from api.models import (
     UserFile,
     UserFileInfo,
     UserFileList,
+    WayFact,
+    WayPart,
+    WayRound,
+    WayStep,
+    WayTool,
 )
 from api.stream import (
     AwaitsYes,
@@ -84,6 +91,7 @@ from api.stream import (
     TextChunk,
     Working,
 )
+from views.answer_way import STATES, TOOL_RESULTS
 from views.files import CATEGORIES, EMBEDDING_STATES, FINAL_STATUSES
 from views.oracle import MODES, SERVED, STATUS_FAILED, VERDICTS
 from views.proposals import FILE_MODE_HINTS
@@ -159,6 +167,7 @@ CASES = [
     case("unpin_session_book", "plain", lambda c, d: c.unpin_session_book(SESSION)),
     case("rate_answer", "up", lambda c, d: c.rate_answer(ID, 1)),
     case("rate_answer", "back", lambda c, d: c.rate_answer(ID, 0)),
+    case("get_answer_way", "plain", lambda c, d: c.get_answer_way(ID)),
     case("create_memory", "minimal", lambda c, d: c.create_memory("спомен")),
     case(
         "create_memory",
@@ -374,6 +383,13 @@ PAIRS = [
     (IngestedFile, "IngestedFile"),
     (ChatAttachment, "ChatAttachment"),
     (StandingBill, "StandingBill"),
+    (AnswerWay, "AnswerWay"),
+    (CodeVersion, "CodeVersion"),
+    (WayFact, "WayFact"),
+    (WayPart, "WayPart"),
+    (WayStep, "WayStep"),
+    (WayRound, "WayRound"),
+    (WayTool, "WayTool"),
 ]
 PAIR_IDS = [f"{model.__name__}-{schema}" for model, schema in PAIRS]
 
@@ -499,6 +515,11 @@ def test_the_oracle_tab_knows_every_verdict_status_and_mode():
 
 def test_the_oracle_tab_knows_every_source_of_a_row_that_did_not_reach_the_model():
     assert set(SERVED) == set(enum_of("OracleEvaluation", "served_from"))
+
+
+def test_the_map_of_an_answer_knows_every_state_and_result():
+    assert set(STATES) == set(enum_of("WayStep", "state"))
+    assert set(TOOL_RESULTS) == set(enum_of("WayTool", "result"))
 
 
 def stated(text: str, pattern: str) -> tuple[int, ...]:

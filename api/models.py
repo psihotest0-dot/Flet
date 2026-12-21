@@ -44,6 +44,93 @@ class Message(BaseModel):
     noted: str | None = None
 
 
+class CodeVersion(BaseModel):
+    """The server that gave an answer: its commit and the settings that were on."""
+
+    id: str
+    commit: str
+    uncommitted: bool = False
+    settings: list[str]
+
+
+class WayFact(BaseModel):
+    """Something about the message that opened or closed some of the roads."""
+
+    id: str
+    title: str
+
+
+class WayStep(BaseModel):
+    """What one step of the server did for an answer.
+
+    ``state``: ``used``, ``no`` (looked, had nothing to do), ``failed``, ``skipped``
+    (the message never came to it) or ``off``. ``what`` is the id of its choice and
+    ``what_title`` the name of it; ``n`` how many things it gave.
+    """
+
+    id: str
+    title: str
+    part: str
+    state: str
+    what: str | None = None
+    what_title: str | None = None
+    n: int | None = None
+    ms: int | None = None
+
+
+class WayPart(BaseModel):
+    """A part of the path with its steps, in the order the message meets them."""
+
+    id: str
+    title: str
+    steps: list[WayStep]
+
+
+class WayRound(BaseModel):
+    """One request to the model that writes the answer."""
+
+    ms: int
+    first_ms: int | None = None
+    offered: int | None = None
+    must: bool = False
+    calls: list[str] | None = None
+    thinking: bool = False
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    end: str | None = None
+
+
+class WayTool(BaseModel):
+    """One call of a tool: its name, how it ended and its time."""
+
+    name: str
+    title: str
+    result: str
+    ms: int
+
+
+class AnswerWay(BaseModel):
+    """The passport of an answer (the backend's P174, ``GET /messages/{id}/way``).
+
+    Every step the server has, also those that did nothing; names and numbers only, no
+    text. ``code`` is set when the code answered, ``model`` when a model wrote.
+    """
+
+    v: int | None = None
+    version: CodeVersion
+    at: datetime
+    code: str | None = None
+    tool: str | None = None
+    model: str | None = None
+    facts: list[WayFact] | None = None
+    parts: list[WayPart]
+    rounds: list[WayRound] | None = None
+    tools: list[WayTool] | None = None
+    prepare_ms: int
+    first_text_ms: int | None = None
+    whole_ms: int
+
+
 class TelegramSession(BaseModel):
     """A Telegram conversation the app can open (``GET /telegram/sessions``).
 

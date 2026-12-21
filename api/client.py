@@ -29,6 +29,7 @@ from api.limits import (
 )
 from api.models import (
     MEMORY_CANDIDATE,
+    AnswerWay,
     ArchivedConversation,
     ArchiveList,
     ArchiveResult,
@@ -548,6 +549,14 @@ class APIClient:
         )
         _raise_for_status(response)
         logger.info("Answer %s rated %d.", message_id[:8], rating)
+
+    async def get_answer_way(self, message_id: str) -> AnswerWay:
+        """The passport of an answer: every step its message met on the server (P174).
+
+        404 (:class:`APIError`) for an answer older than the passports or gone.
+        """
+        response = await self._get(f"/messages/{message_id}/way")
+        return AnswerWay(**response.json())
 
     async def delete_memory(self, memory_id: str) -> None:
         """Delete a memory by its ID."""

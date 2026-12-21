@@ -194,6 +194,38 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /messages/{id}/way:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: The id of an answer (a message with the role `assistant`) of the user.
+      schema:
+        type: string
+        format: uuid
+    - $ref: '#/components/parameters/UserId'
+    get:
+      summary: The way a message went to its answer
+      description: >-
+        The passport of an answer (P174): every step of the server in its order, also those
+        that were skipped or are switched off, the tools and the rounds of the model with
+        their times, and the version of the server that gave the answer. Names and numbers
+        only, no text. An answer older than the passports has none (404).
+      responses:
+        '200':
+          description: The passport
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnswerWay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /memories:
     post:
       summary: Create a new memory
@@ -2376,6 +2408,151 @@ components:
             Only on the answer to a message that told an event of the person's
             future the server kept and the person did not take back ("махни го"):
             the line "📅 Запомних: …" the `event: noted` frame showed under it.
+    AnswerWay:
+      type: object
+      required: [version, at, parts, prepare_ms, whole_ms]
+      properties:
+        v:
+          type: integer
+          description: The version of the shape of the record.
+        version:
+          $ref: '#/components/schemas/CodeVersion'
+        at:
+          type: string
+          format: date-time
+        code:
+          type: string
+          description: The answer of the code that took the place of the model.
+        tool:
+          type: string
+          description: The tool the code forced in the first round.
+        model:
+          type: string
+          description: The model that wrote the answer; absent when the code answered.
+        facts:
+          type: array
+          description: What decided which roads were open.
+          items:
+            $ref: '#/components/schemas/WayFact'
+        parts:
+          type: array
+          description: The parts of the path in their order, with all their steps.
+          items:
+            $ref: '#/components/schemas/WayPart'
+        rounds:
+          type: array
+          description: The requests to the model that writes the answer.
+          items:
+            $ref: '#/components/schemas/WayRound'
+        tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/WayTool'
+        prepare_ms:
+          type: integer
+        first_text_ms:
+          type: integer
+        whole_ms:
+          type: integer
+    CodeVersion:
+      type: object
+      description: The commit and the switched-on settings of the server that answered.
+      required: [id, commit, settings]
+      properties:
+        id:
+          type: string
+        commit:
+          type: string
+        uncommitted:
+          type: boolean
+        settings:
+          type: array
+          items:
+            type: string
+    WayFact:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+    WayPart:
+      type: object
+      required: [id, title, steps]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/WayStep'
+    WayStep:
+      type: object
+      required: [id, title, part, state]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        part:
+          type: string
+        state:
+          type: string
+          enum: ['used', 'no', 'failed', 'skipped', 'off']
+        what:
+          type: string
+          description: The choice of the step (a tool, a check), never a text.
+        what_title:
+          type: string
+          description: The name of `what` in Bulgarian.
+        n:
+          type: integer
+          description: How many things the step gave.
+        ms:
+          type: integer
+    WayRound:
+      type: object
+      required: [ms]
+      properties:
+        ms:
+          type: integer
+        first_ms:
+          type: integer
+        offered:
+          type: integer
+          description: Tools on offer.
+        must:
+          type: boolean
+          description: One of them had to be called.
+        calls:
+          type: array
+          items:
+            type: string
+        thinking:
+          type: boolean
+        tokens_in:
+          type: integer
+        tokens_out:
+          type: integer
+        end:
+          type: string
+          description: The reason of the server, or silent, runaway, error.
+    WayTool:
+      type: object
+      required: [name, title, result, ms]
+      properties:
+        name:
+          type: string
+        title:
+          type: string
+        result:
+          type: string
+          enum: ['ok', 'refused', 'failed', 'bad_args', 'duplicate']
+        ms:
+          type: integer
     RateAnswerRequest:
       type: object
       required: [rating]
