@@ -39,9 +39,12 @@ from views.chat_turns import (
 from views.files import (
     BULK_POLL_THRESHOLD,
     FILTER_ALL,
+    NO_FILES_TEXT,
+    NO_MATCH_TEXT,
     SORT_NAME,
     SORT_SIZE,
     SORT_UPLOADED,
+    SORTS,
     FilesView,
     embedding_state,
     size_label,
@@ -1213,12 +1216,12 @@ async def test_new_chat_keeps_the_existing_sessions(mock_page, mock_api_client):
 def _files_view(mock_page, mock_api_client, files):
     view = FilesView(mock_page, mock_api_client)
     view.files = files
-    view.update_table()
+    view.update_list()
     return view
 
 
 @pytest.mark.asyncio
-async def test_poll_updates_status_and_embedding_cells(mock_page, mock_api_client):
+async def test_poll_updates_only_the_state_of_the_file(mock_page, mock_api_client):
     view = _files_view(
         mock_page,
         mock_api_client,
@@ -1232,9 +1235,9 @@ async def test_poll_updates_status_and_embedding_cells(mock_page, mock_api_clien
             )
         ],
     )
-    status_cell = view._status_cells["f1"]
-    embedding_cell = view._embedding_cells["f1"]
-    rows_before = view.data_table.rows
+    state = view._state_texts["f1"]
+    cards_before = view.list_column.controls
+    assert state.value == "Обработва се"
 
     updated = IngestedFile(
         id="f1",
@@ -1248,12 +1251,11 @@ async def test_poll_updates_status_and_embedding_cells(mock_page, mock_api_clien
     with patch("views.files.safe_update") as safe_update_mock:
         view._apply_status("f1", updated)
 
-    # Both changed cells travel in one update - the table is not rebuilt.
-    safe_update_mock.assert_called_once_with(view, status_cell, embedding_cell)
-    assert status_cell.value == "completed"
-    assert embedding_cell.value == "Готово · 7 части"
-    assert embedding_cell.color == theme.OK
-    assert view.data_table.rows is rows_before
+    # One small text is sent - the list is not built again.
+    safe_update_mock.assert_called_once_with(view, state)
+    assert state.value == "Готово · 7 части"
+    assert state.color == theme.OK
+    assert view.list_column.controls is cards_before
     assert view.files[0].status == "completed"
     assert view.files[0].chunk_count == 7
 
@@ -1332,7 +1334,7 @@ async def test_refused_category_change_puts_the_saved_category_back(
     assert "Грешка при обновяване на категорията" in snackbar.call_args.args[1]
 
 
-def test_update_table_renders_embedding_column(mock_page, mock_api_client):
+def test_the_card_of_a_file_says_whether_it_can_be_searched(mock_page, mock_api_client):
     view = _files_view(
         mock_page,
         mock_api_client,
@@ -1344,6 +1346,9 @@ def test_update_table_renders_embedding_column(mock_page, mock_api_client):
                 chunk_count=12,
                 has_embeddings=True,
                 embedding_status="completed",
+                category="law",
+                file_size=2_500_000,
+                created_at=datetime(2026, 11, 14, 12, tzinfo=UTC),
             ),
             IngestedFile(
                 id="f2",
@@ -1356,19 +1361,19 @@ def test_update_table_renders_embedding_column(mock_page, mock_api_client):
         ],
     )
 
-    assert [column.label.value for column in view.data_table.columns] == [
-        "Име на файл",
-        "Размер",
-        "Качен",
-        "Статус",
-        "Вектори",
-        "Категория",
-        "Действия",
+    assert view._state_texts["f1"].value == "Готово · 12 части"
+    assert view._state_texts["f2"].value == "Няма текст"
+    about, category, delete = view._cards["f1"].content.controls
+    name, line = about.controls
+    assert name.value == "indexed.pdf"
+    assert [text.value for text in line.controls] == [
+        "Готово · 12 части",
+        "2,4 MB · качен на 14.11.2026",
     ]
-    assert view._embedding_cells["f1"].value == "Готово · 12 части"
-    assert view._embedding_cells["f2"].value == "Няма текст"
-    # The second row keeps its cells aligned with the headers.
-    assert len(view.data_table.rows[1].cells) == len(view.data_table.columns)
+    assert category.value == "law"
+    assert delete.tooltip == "Изтрий"
+    # Without a size and a date there is no line about them, and no lonely dot.
+    assert view._cards["f2"].content.controls[0].controls[1].controls[1].value == ""
 
 
 @pytest.mark.parametrize(
@@ -1740,41 +1745,74 @@ def test_uploaded_label_is_the_local_date():
     assert uploaded_label(None) == ""
 
 
-def test_filters_and_sort_rebuild_the_table_and_the_count(mock_page, mock_api_client):
+def test_filters_and_sort_rebuild_the_list_and_the_count(mock_page, mock_api_client):
     view = _files_view(mock_page, mock_api_client, _library())
-    assert len(view.data_table.rows) == 4
+    assert len(view.list_column.controls) == 4
     assert view.count_text.value == "4 файла"
 
     view.search_field.value = "pdf"
     view._on_filter_change()
-    assert sorted(view._rows) == ["a", "c"]
+    assert sorted(view._cards) == ["a", "c"]
     assert view.count_text.value == "Показани 2 от 4"
 
     view.category_filter.value = "philosophy"
     view._on_filter_change()
-    assert list(view._rows) == ["a"]
+    assert list(view._cards) == ["a"]
 
     view.search_field.value = ""
     view.category_filter.value = FILTER_ALL
-    view._on_sort(SimpleNamespace(column_index=SORT_SIZE, ascending=True))
-    assert list(view._rows) == ["c", "b", "a", "d"]
-    assert view.data_table.sort_column_index == SORT_SIZE
-    assert view.data_table.sort_ascending is True
+    view.sort_dropdown.value = "smallest"
+    view._on_filter_change()
+    assert list(view._cards) == ["c", "b", "a", "d"]
+    assert view.list_column.controls == list(view._cards.values())
     assert view.count_text.value == "4 файла"
 
-    # Each row has the new size and date cells, aligned with the headers.
-    first = view.data_table.rows[0]
-    assert len(first.cells) == len(view.data_table.columns)
-    assert first.cells[1].content.value == "900 B"
+
+def test_every_choice_of_the_order_sorts_and_the_first_is_the_order_of_the_backend(
+    mock_page, mock_api_client
+):
+    view = _files_view(mock_page, mock_api_client, _library())
+    assert view.sort_dropdown.value == "newest"
+    assert [option.key for option in view.sort_dropdown.options] == list(SORTS)
+
+    for key, (_label, column, ascending) in SORTS.items():
+        view.sort_dropdown.value = key
+        view.sort_dropdown.on_select(None)
+        assert list(view._cards) == [
+            f.id
+            for f in visible_files(_library(), sort_column=column, ascending=ascending)
+        ]
 
 
-def test_a_state_change_under_the_vectors_filter_drops_the_row(
+def test_an_empty_list_of_files_says_why(mock_page, mock_api_client):
+    view = FilesView(mock_page, mock_api_client)
+    assert view.empty_hint.visible is False, "nothing is known before the first load"
+
+    view.update_list()
+    assert (view.empty_hint.visible, view.empty_hint.value) == (True, NO_FILES_TEXT)
+
+    view.files = _library()
+    view.update_list()
+    assert view.empty_hint.visible is False
+
+    view.search_field.value = "no such name"
+    view._on_filter_change()
+    assert (view.empty_hint.visible, view.empty_hint.value) == (True, NO_MATCH_TEXT)
+
+    view.files = view.files[:1]
+    view.search_field.value = ""
+    view.update_list()
+    view.remove_file(view.files[0].id)
+    assert (view.empty_hint.visible, view.empty_hint.value) == (True, NO_FILES_TEXT)
+
+
+def test_a_state_change_under_the_filter_by_state_drops_the_card(
     mock_page, mock_api_client
 ):
     view = _files_view(mock_page, mock_api_client, _library())
     view.state_filter.value = "processing"
     view._on_filter_change()
-    assert list(view._rows) == ["d"]
+    assert list(view._cards) == ["d"]
 
     view._apply_status(
         "d",
@@ -1787,15 +1825,15 @@ def test_a_state_change_under_the_vectors_filter_drops_the_row(
             chunk_count=3,
         ),
     )
-    # The file is no longer processing, so the filtered table no longer shows it.
-    assert list(view._rows) == []
+    # The file is no longer processing, so the filtered list no longer shows it.
+    assert list(view._cards) == []
     assert view.count_text.value == "Показани 0 от 4"
 
 
 def test_deleting_a_row_updates_the_count(mock_page, mock_api_client):
     view = _files_view(mock_page, mock_api_client, _library())
-    view.remove_file_row("b")
-    assert "b" not in view._rows
+    view.remove_file("b")
+    assert "b" not in view._cards
     assert view.count_text.value == "3 файла"
 
 
@@ -1837,7 +1875,7 @@ async def test_many_unfinished_files_are_polled_with_one_list(
     mock_api_client.get_file_status.assert_not_called()
     assert [f.status for f in view.files] == ["completed"] * len(done[:-1])
     # The deleted one is not asked about again, and its row is gone.
-    assert files[-1].id not in view._rows
+    assert files[-1].id not in view._cards
 
 
 @pytest.mark.asyncio
@@ -1858,7 +1896,7 @@ async def test_an_unfinished_file_deleted_elsewhere_stops_being_asked_about(
         await _one_poll(view)
 
     assert [f.id for f in view.files] == ["p0"]
-    assert "p1" not in view._rows
+    assert "p1" not in view._cards
     assert not caplog.records, "a file that is gone is not a warning"
 
 
@@ -1894,8 +1932,8 @@ async def test_a_file_moved_out_of_the_filtered_category_leaves_the_table(
         [IngestedFile(id="f1", file_name="a.pdf", status="completed", category="law")],
     )
     view.category_filter.value = "law"
-    view.update_table()
-    assert len(view.data_table.rows) == 1
+    view.update_list()
+    assert len(view.list_column.controls) == 1
     moved = IngestedFile(
         id="f1", file_name="a.pdf", status="completed", category="history"
     )
@@ -1905,7 +1943,7 @@ async def test_a_file_moved_out_of_the_filtered_category_leaves_the_table(
         SimpleNamespace(control=SimpleNamespace(value="history"))
     )
 
-    assert view.data_table.rows == []
+    assert view.list_column.controls == []
     assert view.count_text.value == "Показани 0 от 1"
 
 
@@ -1994,8 +2032,8 @@ async def test_a_failed_load_that_a_newer_one_replaced_says_nothing(
 def _memory_row(mock_page, mock_api_client, memory):
     view = MemoryView(mock_page, mock_api_client)
     view.memories = [memory]
-    view.update_table()
-    return view, view.data_table.rows[0]
+    view.update_list()
+    return view, view.list_column.controls[0]
 
 
 @pytest.mark.asyncio
@@ -2003,7 +2041,7 @@ async def test_memory_row_edit_does_not_rebuild_table(mock_page, mock_api_client
     view, row = _memory_row(
         mock_page, mock_api_client, Memory(id="m1", content="old", status="active")
     )
-    rows_before = view.data_table.rows
+    rows_before = view.list_column.controls
 
     with patch("views.memory.safe_update") as safe_update_mock:
         row._edit(None)
@@ -2017,8 +2055,8 @@ async def test_memory_row_edit_does_not_rebuild_table(mock_page, mock_api_client
     assert row.content_text_container.visible is True
     assert row.content_field.value == "old"
     # The table and its row objects are untouched.
-    assert view.data_table.rows is rows_before
-    assert view.data_table.rows[0] is row
+    assert view.list_column.controls is rows_before
+    assert view.list_column.controls[0] is row
 
 
 @pytest.mark.asyncio
@@ -2041,7 +2079,7 @@ async def test_memory_row_save_updates_only_its_cells(mock_page, mock_api_client
     assert row.content_text.value == "new"
     assert row.content_text_container.visible is True
     assert view.memories[0] is updated
-    assert view.data_table.rows[0] is row
+    assert view.list_column.controls[0] is row
 
 
 @pytest.mark.asyncio
@@ -2144,7 +2182,8 @@ async def test_memory_row_activate_updates_status_in_place(mock_page, mock_api_c
     mock_api_client.update_memory.assert_awaited_once_with(
         memory_id="m1", content="a", status="active", importance=3
     )
-    assert row.status_text.value == "active"
+    assert row.status_text.value == "активен"
+    assert row.status_text.color == theme.MUTED
     assert row.activate_btn.visible is False
     assert view.memories[0].status == "active"
 
@@ -2163,7 +2202,7 @@ async def test_memory_row_delete_removes_row(mock_page, mock_api_client):
         await row._delete(None)
 
     mock_api_client.delete_memory.assert_awaited_once_with("m1")
-    assert view.data_table.rows == []
+    assert view.list_column.controls == []
     assert view.memories == []
     assert view.empty_hint.visible is True
 
@@ -2186,7 +2225,7 @@ async def test_memory_row_delete_of_a_memory_that_is_gone_removes_the_row(
     ):
         await row._delete(None)
 
-    assert view.data_table.rows == []
+    assert view.list_column.controls == []
     assert view.memories == []
     mock_page.show_dialog.assert_not_called()  # no error snackbar: nothing went wrong
 
@@ -2208,7 +2247,7 @@ async def test_memory_row_delete_error_keeps_row_and_says_so(
     ):
         await row._delete(None)
 
-    assert view.data_table.rows == [row]
+    assert view.list_column.controls == [row]
     assert (
         "Грешка при изтриване" in mock_page.show_dialog.call_args.args[0].content.value
     )
@@ -2227,13 +2266,13 @@ async def test_memory_row_delete_cancelled_keeps_row(mock_page, mock_api_client)
         await row._delete(None)
 
     mock_api_client.delete_memory.assert_not_called()
-    assert view.data_table.rows == [row]
+    assert view.list_column.controls == [row]
 
 
 def _files_view_with_one_file(mock_page, mock_api_client) -> FilesView:
     view = FilesView(mock_page, mock_api_client)
     view.files = [IngestedFile(id="f1", file_name="a.pdf", status="completed")]
-    view.update_table()
+    view.update_list()
     return view
 
 
@@ -2249,7 +2288,7 @@ async def test_deleting_a_file_that_is_gone_already_removes_its_row(
         await view.create_delete_handler("f1")(None)
 
     assert view.files == []
-    assert view.data_table.rows == []
+    assert view.list_column.controls == []
     mock_page.show_dialog.assert_not_called()  # no error snackbar
 
 
@@ -2263,7 +2302,7 @@ async def test_a_file_that_could_not_be_deleted_keeps_its_row_and_says_so(
     with patch("views.files.confirm_dialog", new=AsyncMock(return_value=True)):
         await view.create_delete_handler("f1")(None)
 
-    assert len(view.data_table.rows) == 1
+    assert len(view.list_column.controls) == 1
     assert (
         mock_page.show_dialog.call_args.args[0].content.value
         == "Грешка при изтриване на файла: db down"
@@ -2329,21 +2368,14 @@ async def test_memory_row_activate_without_importance_sends_a_valid_one(
     )
 
 
-def test_memory_table_shows_importance_next_to_the_content(mock_page, mock_api_client):
+def test_the_card_of_a_memory_shows_its_importance(mock_page, mock_api_client):
     view, row = _memory_row(
         mock_page,
         mock_api_client,
         Memory(id="m1", content="a", status="active", importance=3),
     )
 
-    assert [column.label.value for column in view.data_table.columns] == [
-        "Съдържание",
-        "Важност",
-        "Статус",
-        "Действия",
-    ]
-    assert len(row.cells) == len(view.data_table.columns)
-    assert row.importance_text.value == "3"
+    assert row.importance_text.value == "Важност 3"
     assert [option.key for option in row.importance_dropdown.options] == [
         str(value) for value in range(1, 11)
     ]
@@ -2374,7 +2406,7 @@ async def test_memory_row_importance_can_be_edited_on_its_own(
     mock_api_client.update_memory.assert_awaited_once_with(
         memory_id="m1", content="same", status="active", importance=8
     )
-    assert row.importance_text.value == "8"
+    assert row.importance_text.value == "Важност 8"
     assert row.importance_text.visible is True
     assert row.importance_dropdown.visible is False
     assert view.memories[0].importance == 8
@@ -2410,7 +2442,7 @@ async def test_memory_row_cancel_restores_the_importance(mock_page, mock_api_cli
         row._cancel(None)
 
     assert row.importance_dropdown.value == "3"
-    assert row.importance_text.value == "3"
+    assert row.importance_text.value == "Важност 3"
 
 
 def test_memory_content_tooltip_names_the_fact_key(mock_page, mock_api_client):

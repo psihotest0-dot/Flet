@@ -19,6 +19,7 @@ from api.limits import (
 )
 from api.models import IngestedFile
 from views import theme
+from views.read_tab import LIST_WIDTH, muted
 from views.ui_utils import (
     PollingTab,
     confirm_dialog,
@@ -58,11 +59,24 @@ CATEGORIES = (
 # The value of "no filter" in the filter dropdowns.
 FILTER_ALL = "all"
 
-# The sortable columns, by their index in the table.
+# What the files can be sorted by.
 SORT_NAME, SORT_SIZE, SORT_UPLOADED = 0, 1, 2
+# The choices of "Подреди": key -> (label, what to sort by, ascending).
+SORTS = {
+    "newest": ("Най-новите първо", SORT_UPLOADED, False),
+    "oldest": ("Най-старите първо", SORT_UPLOADED, True),
+    "name": ("По име", SORT_NAME, True),
+    "largest": ("Най-големите първо", SORT_SIZE, False),
+    "smallest": ("Най-малките първо", SORT_SIZE, True),
+}
+# Newest first, as the backend sends them.
+DEFAULT_SORT = "newest"
+
+NO_FILES_TEXT = "Няма качени файлове."
+NO_MATCH_TEXT = "Няма файл, който отговаря на търсенето и филтрите."
 
 # Backend `embedding_status` values (see internal/api/dto.go) mapped to the label
-# and colour shown in the "Вектори" column. A file can finish ingestion with no
+# and colour of its state. A file can finish ingestion with no
 # chunks at all (scanned PDF, empty document) - the API reports that as "empty"
 # so it is not confused with a searchable "completed" file.
 EMBEDDING_STATES = {
@@ -97,11 +111,11 @@ def files_label(count: int) -> str:
 
 
 def embedding_key(file: IngestedFile) -> str:
-    """The key of the file's vector state in :data:`EMBEDDING_STATES`.
+    """The key of the file's state in :data:`EMBEDDING_STATES`.
 
     The backend derives ``embedding_status`` from the ingest status plus the
     stored chunk count. Payloads from an older backend only carry ``status``,
-    so they are mapped through the same table instead of showing a blank cell.
+    so they are mapped through the same table instead of showing nothing.
     """
     status = file.embedding_status or file.status or ""
     if status == "completed" and file.has_embeddings is False:
@@ -111,7 +125,7 @@ def embedding_key(file: IngestedFile) -> str:
 
 
 def embedding_state(file: IngestedFile) -> tuple[str, str, str]:
-    """Return ``(label, color, tooltip)`` describing the file's vectors."""
+    """Return ``(label, color, tooltip)``: whether the file can be searched yet."""
     status = embedding_key(file)
     label, color = EMBEDDING_STATES.get(status, (status or "Неизвестно", theme.MUTED))
     tooltip = EMBEDDING_TOOLTIPS.get(status, UNKNOWN_EMBEDDING_TOOLTIP)
@@ -122,7 +136,7 @@ def embedding_state(file: IngestedFile) -> tuple[str, str, str]:
 
 
 def size_label(size: int | None) -> str:
-    """A file size the way the table shows it: "820 B", "14 KB", "2,4 MB"."""
+    """A file size the way the list shows it: "820 B", "14 KB", "2,4 MB"."""
     if size is None or size < 0:
         return ""
     if size < 1024:
@@ -139,6 +153,13 @@ def uploaded_label(created_at: datetime | None) -> str:
     return created_at.astimezone().strftime("%d.%m.%Y")
 
 
+def details_label(file: IngestedFile) -> str:
+    """The muted line of a file: "2,4 MB · качен на 14.11.2026"."""
+    uploaded = uploaded_label(file.created_at)
+    parts = (size_label(file.file_size), f"качен на {uploaded}" if uploaded else "")
+    return " · ".join(part for part in parts if part)
+
+
 def visible_files(
     files: list[IngestedFile],
     query: str = "",
@@ -147,7 +168,7 @@ def visible_files(
     sort_column: int | None = SORT_UPLOADED,
     ascending: bool = False,
 ) -> list[IngestedFile]:
-    """The files the table shows: filtered by name, category and vector state, sorted.
+    """The files the list shows: filtered by name, category and state, sorted.
 
     The name matches anywhere and without regard to case. A file without the field
     a sort uses (no size, no date) goes last whatever the direction.
@@ -192,6 +213,7 @@ class FilesView(PollingTab, ft.Container):
         self.files = []
         self.alignment = ft.Alignment.TOP_CENTER
         self.expand = True
+        self.padding = 10
 
         # Components
         # A service, not a control: Flet registers it with the page by itself.
@@ -231,7 +253,7 @@ class FilesView(PollingTab, ft.Container):
             on_select=self._on_filter_change,
         )
         self.state_filter = ft.Dropdown(
-            label="Вектори",
+            label="Състояние",
             value=FILTER_ALL,
             options=[ft.DropdownOption(FILTER_ALL, "Всички")]
             + [
@@ -242,28 +264,20 @@ class FilesView(PollingTab, ft.Container):
             dense=True,
             on_select=self._on_filter_change,
         )
-        self.count_text = ft.Text("", size=12, color=theme.MUTED)
-
-        self.data_table = ft.DataTable(
-            # Newest first, as the backend sends them.
-            sort_column_index=SORT_UPLOADED,
-            sort_ascending=False,
-            columns=[
-                ft.DataColumn(ft.Text("Име на файл"), on_sort=self._on_sort),
-                ft.DataColumn(ft.Text("Размер"), numeric=True, on_sort=self._on_sort),
-                ft.DataColumn(ft.Text("Качен"), on_sort=self._on_sort),
-                ft.DataColumn(ft.Text("Статус")),
-                ft.DataColumn(
-                    ft.Text(
-                        "Вектори",
-                        tooltip="Части, по които файлът се търси в чата",
-                    )
-                ),
-                ft.DataColumn(ft.Text("Категория")),
-                ft.DataColumn(ft.Text("Действия")),
-            ],
-            rows=[],
+        self.sort_dropdown = ft.Dropdown(
+            label="Подреди",
+            value=DEFAULT_SORT,
+            options=[ft.DropdownOption(key, sort[0]) for key, sort in SORTS.items()],
+            width=220,
+            dense=True,
+            on_select=self._on_filter_change,
         )
+        self.count_text = ft.Text("", size=12, color=theme.MUTED)
+        self.empty_hint = ft.Text("", color=theme.MUTED, visible=False)
+
+        # One card for each file: a table put its last columns outside the window. A
+        # ListView builds only the cards that are seen, however many books there are.
+        self.list_column = ft.ListView(spacing=8, expand=True)
 
         self.content = ft.Column(
             controls=[
@@ -277,38 +291,25 @@ class FilesView(PollingTab, ft.Container):
                         self.search_field,
                         self.category_filter,
                         self.state_filter,
+                        self.sort_dropdown,
                         self.count_text,
                     ],
                     alignment=ft.MainAxisAlignment.CENTER,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     wrap=True,
                 ),
-                ft.Column(
-                    [
-                        ft.Row(
-                            [self.data_table],
-                            scroll=ft.ScrollMode.ADAPTIVE,
-                            # A scrollable row is as wide as the tab; without this the
-                            # table sits at its left edge instead of in the middle.
-                            alignment=ft.MainAxisAlignment.CENTER,
-                        ),
-                    ],
-                    scroll=ft.ScrollMode.ADAPTIVE,
-                    expand=True,
-                ),
+                self.empty_hint,
+                ft.Container(self.list_column, width=LIST_WIDTH, expand=True),
             ],
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             expand=True,
         )
 
         self._init_polling()
-        # file_id -> status Text control, so a status change re-sends one cell
-        # instead of rebuilding the whole table.
-        self._status_cells: dict[str, ft.Text] = {}
-        self._embedding_cells: dict[str, ft.Text] = {}
-        self._rows: dict[str, ft.DataRow] = {}
-        self._sort_column: int | None = SORT_UPLOADED
-        self._sort_ascending = False
+        # file_id -> the Text with its state, so a change of it re-sends one control
+        # instead of building the whole list again.
+        self._state_texts: dict[str, ft.Text] = {}
+        self._cards: dict[str, ft.Container] = {}
         # Each load takes a number; only the newest one may write its result.
         self._load_seq = 0
 
@@ -338,17 +339,18 @@ class FilesView(PollingTab, ft.Container):
         if sequence != self._load_seq:
             return
         self.files = files
-        self.update_table()
+        self.update_list()
 
     # ---------------------------------------------------------- filter, sort
     def _shown(self) -> list[IngestedFile]:
+        _label, column, ascending = SORTS[self.sort_dropdown.value or DEFAULT_SORT]
         return visible_files(
             self.files,
             self.search_field.value or "",
             self.category_filter.value or FILTER_ALL,
             self.state_filter.value or FILTER_ALL,
-            self._sort_column,
-            self._sort_ascending,
+            column,
+            ascending,
         )
 
     def _filtering(self) -> bool:
@@ -365,17 +367,10 @@ class FilesView(PollingTab, ft.Container):
         return files_label(total)
 
     def _on_filter_change(self, _e=None):
-        self.update_table()
-
-    def _on_sort(self, e):
-        self._sort_column = e.column_index
-        self._sort_ascending = e.ascending
-        self.data_table.sort_column_index = e.column_index
-        self.data_table.sort_ascending = e.ascending
-        self.update_table()
+        self.update_list()
 
     def _apply_status(self, file_id: str, updated) -> None:
-        """Refresh the cells of a single row after a polled status response."""
+        """Refresh the state on a single card after a polled status response."""
         previous = None
         for i, file in enumerate(self.files):
             if file.id == file_id:
@@ -383,40 +378,21 @@ class FilesView(PollingTab, ft.Container):
                 self.files[i] = updated
                 break
 
-        # Under a "Вектори" filter a file whose state changed may no longer belong
-        # in the table (or now does): show the filter's answer, not a stale row.
+        # Under a filter by state a file whose state changed may no longer belong in
+        # the list (or now does): show the filter's answer, not a stale card.
         if (
             (self.state_filter.value or FILTER_ALL) != FILTER_ALL
             and previous is not None
             and embedding_key(previous) != embedding_key(updated)
         ):
-            self.update_table()
+            self.update_list()
             return
 
-        dirty: list[ft.Control] = []
-
-        cell = self._status_cells.get(file_id)
-        status = updated.status or "Unknown"
-        if cell is not None and cell.value != status:
-            cell.value = status
-            dirty.append(cell)
-
-        # The chunk count travels with the same payload, so the "Вектори" cell is
-        # refreshed in the same round trip instead of a second request.
-        embedding_cell = self._embedding_cells.get(file_id)
-        label, color, tooltip = embedding_state(updated)
-        if embedding_cell is not None and (
-            embedding_cell.value != label
-            or embedding_cell.color != color
-            or embedding_cell.tooltip != tooltip
-        ):
-            embedding_cell.value = label
-            embedding_cell.color = color
-            embedding_cell.tooltip = tooltip
-            dirty.append(embedding_cell)
-
-        if dirty:
-            safe_update(self, *dirty)
+        text = self._state_texts.get(file_id)
+        state = embedding_state(updated)
+        if text is not None and (text.value, text.color, text.tooltip) != state:
+            text.value, text.color, text.tooltip = state
+            safe_update(self, text)
 
     async def poll_statuses(self, *_args):
         while self._polling:
@@ -448,7 +424,7 @@ class FilesView(PollingTab, ft.Container):
                     # Deleted elsewhere: asked again, it would be a 404 and a line in
                     # the log every few seconds.
                     logger.info("File %s is gone from the backend.", file.id)
-                    self.remove_file_row(file.id)
+                    self.remove_file(file.id)
                     continue
                 if isinstance(result, BaseException):
                     logger.warning(
@@ -473,8 +449,8 @@ class FilesView(PollingTab, ft.Container):
         for file in pending_files:
             updated = by_id.get(file.id)
             if updated is None:
-                # Deleted elsewhere: its row goes, and it is not asked about again.
-                self.remove_file_row(file.id)
+                # Deleted elsewhere: its card goes, and it is not asked about again.
+                self.remove_file(file.id)
             else:
                 self._apply_status(file.id, updated)
 
@@ -562,64 +538,84 @@ class FilesView(PollingTab, ft.Container):
 
         await self.initial_load()
 
-    def update_table(self):
-        self.data_table.rows.clear()
-        self._status_cells.clear()
-        self._embedding_cells.clear()
-        self._rows.clear()
-
+    def update_list(self):
+        """Build the cards of the files that the search and the filters leave."""
+        self._state_texts.clear()
+        self._cards.clear()
         shown = self._shown()
-        for file in shown:
-            status_text = ft.Text(file.status or "Unknown")
-            label, color, tooltip = embedding_state(file)
-            embedding_text = ft.Text(label, size=12, color=color, tooltip=tooltip)
-            del_btn = ft.IconButton(
-                icon=ft.Icons.DELETE,
-                tooltip="Изтрий",
-                on_click=self.create_delete_handler(file.id),
-            )
-            category_dropdown = ft.Dropdown(
-                value=file.category,
-                options=[ft.DropdownOption(key, label) for key, label in CATEGORIES],
-                # Wide enough for the longest name ("История и биографии"): the
-                # menu cuts a label that does not fit instead of letting it spill.
-                width=240,
-                dense=True,
-                on_select=self.create_category_change_handler(file.id),
-            )
-            row = ft.DataRow(
-                cells=[
-                    ft.DataCell(ft.Text(file.file_name or "Unknown")),
-                    ft.DataCell(ft.Text(size_label(file.file_size), size=12)),
-                    ft.DataCell(ft.Text(uploaded_label(file.created_at), size=12)),
-                    ft.DataCell(status_text),
-                    ft.DataCell(embedding_text),
-                    ft.DataCell(category_dropdown),
-                    ft.DataCell(del_btn),
-                ]
-            )
-            self.data_table.rows.append(row)
-            if file.id:
-                self._status_cells[file.id] = status_text
-                self._embedding_cells[file.id] = embedding_text
-                self._rows[file.id] = row
+        self.list_column.controls = [self._file_card(file) for file in shown]
+        self._show_count()
+        # Only the list and what is said about it are re-sent, not the whole view.
+        safe_update(self, self.list_column, self.count_text, self.empty_hint)
 
-        self.count_text.value = self._count_label(len(shown))
-        # Only the table and the count are re-sent, not the whole view.
-        safe_update(self, self.data_table, self.count_text)
+    def _file_card(self, file: IngestedFile) -> ft.Container:
+        """The card of a file: its name, whether it can be searched, its category."""
+        label, color, tooltip = embedding_state(file)
+        state_text = ft.Text(label, size=12, color=color, tooltip=tooltip)
+        card = ft.Container(
+            padding=10,
+            border_radius=8,
+            bgcolor=theme.CARD,
+            content=ft.Row(
+                [
+                    ft.Column(
+                        [
+                            ft.Text(
+                                file.file_name or "Без име",
+                                weight=ft.FontWeight.BOLD,
+                                selectable=True,
+                            ),
+                            ft.Row(
+                                [state_text, muted(details_label(file))],
+                                spacing=12,
+                                wrap=True,
+                            ),
+                        ],
+                        spacing=4,
+                        tight=True,
+                        expand=True,
+                    ),
+                    ft.Dropdown(
+                        value=file.category,
+                        options=[
+                            ft.DropdownOption(key, label) for key, label in CATEGORIES
+                        ],
+                        # Wide enough for the longest name ("История и биографии"): the
+                        # menu cuts a label that does not fit instead of letting it spill.
+                        width=240,
+                        dense=True,
+                        on_select=self.create_category_change_handler(file.id),
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.DELETE_OUTLINE,
+                        tooltip="Изтрий",
+                        on_click=self.create_delete_handler(file.id),
+                    ),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+        if file.id:
+            self._state_texts[file.id] = state_text
+            self._cards[file.id] = card
+        return card
 
-    def remove_file_row(self, file_id: str):
+    def _show_count(self) -> None:
+        """How many files are shown, and why there are none (no update is sent)."""
+        shown = len(self.list_column.controls)
+        self.count_text.value = self._count_label(shown)
+        self.empty_hint.value = NO_MATCH_TEXT if self.files else NO_FILES_TEXT
+        self.empty_hint.visible = not shown
+
+    def remove_file(self, file_id: str):
+        """Take a file that is gone off the list."""
         self.files = [file for file in self.files if file.id != file_id]
-        self._status_cells.pop(file_id, None)
-        self._embedding_cells.pop(file_id, None)
-        row = self._rows.pop(file_id, None)
-        if row is not None:
-            try:
-                self.data_table.rows.remove(row)
-            except ValueError:
-                pass
-        self.count_text.value = self._count_label(len(self.data_table.rows))
-        safe_update(self, self.data_table, self.count_text)
+        self._state_texts.pop(file_id, None)
+        card = self._cards.pop(file_id, None)
+        if card in self.list_column.controls:
+            self.list_column.controls.remove(card)
+        self._show_count()
+        safe_update(self, self.list_column, self.count_text, self.empty_hint)
 
     def create_category_change_handler(self, file_id: str | None):
         async def handler(e):
@@ -654,8 +650,8 @@ class FilesView(PollingTab, ft.Container):
                     self.files[i] = updated_file
                     break
             if (self.category_filter.value or FILTER_ALL) != FILTER_ALL:
-                # Under a category filter the file may not belong in the table any more.
-                self.update_table()
+                # Under a category filter the file may not belong in the list any more.
+                self.update_list()
             show_snackbar(self.page_ref, "Категорията е обновена!", success=True)
 
         return handler
@@ -667,19 +663,19 @@ class FilesView(PollingTab, ft.Container):
             confirmed = await confirm_dialog(
                 self.page_ref,
                 "Изтриване на файл",
-                "Сигурни ли сте, че искате да изтриете този файл?",
+                "Да изтрия ли този файл? Лили вече няма да намира нищо в него.",
             )
             if not confirmed:
                 return
 
             # A 404 counts as done: the file is gone already (deleted elsewhere), so
-            # its row goes too.
+            # its card goes too.
             if await delete_on_backend(
                 self.page_ref,
                 lambda: self.api_client.delete_file(file_id),
                 "файла",
                 f"file {file_id}",
             ):
-                self.remove_file_row(file_id)
+                self.remove_file(file_id)
 
         return handler

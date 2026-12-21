@@ -27,6 +27,10 @@ from views.ui_utils import error_detail, is_unexpected, safe_update
 
 logger = logging.getLogger(__name__)
 
+# The widest a list of cards gets: longer lines are hard to read, and the buttons at the
+# end of a card would be far from its text.
+LIST_WIDTH = 860
+
 
 class ReadTab(ft.Container):
     """A tab with a list from the backend; see the module."""

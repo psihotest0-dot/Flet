@@ -20,6 +20,7 @@ from api.limits import (
 from api.models import MEMORY_ACTIVE, MEMORY_CANDIDATE, STYLE_KIND
 from views import theme
 from views.proposals import proposal_cards
+from views.read_tab import LIST_WIDTH
 from views.ui_utils import (
     close_dialog,
     confirm_dialog,
@@ -38,8 +39,12 @@ FILTER_DEBOUNCE = 0.2
 # The list of the notes on how to talk (``STYLE_KIND`` of a rule).
 STYLE_TITLE = "Как говорим ние двамата"
 
-# Width of the proposal cards and the rule list above the table.
-SECTION_WIDTH = 680
+# What the status of a memory is called on its card, and in which colour. A candidate is
+# what the backend found in the conversations by itself: Lili does not use it yet.
+STATUS_VIEW = {
+    MEMORY_ACTIVE: ("активен", theme.MUTED),
+    MEMORY_CANDIDATE: ("чака активиране", theme.ATTENTION),
+}
 
 # Status of a memory the user types in by hand. It states a fact on purpose, so
 # it takes effect right away instead of waiting as a "candidate" for activation.
@@ -88,29 +93,28 @@ def importance_dropdown(value: int | None, **kwargs) -> ft.Dropdown:
     )
 
 
-class MemoryRow(ft.DataRow):
-    """A single memory row that owns its inline edit state.
+def status_view(memory) -> tuple[str, str]:
+    """``(words, colour)`` of the status of a memory."""
+    return STATUS_VIEW.get(memory.status, (memory.status or "", theme.MUTED))
 
-    Editing or saving a memory used to rebuild the whole ``DataTable`` - every
-    row, dropdown and handler was recreated and the entire table was re-sent to
-    the client. The row is a component now: it mutates only its own cells and
-    re-sends just those controls.
+
+class MemoryCard(ft.Container):
+    """The card of one memory, which owns its inline edit state.
+
+    Editing or saving a memory changes only the controls of its card and re-sends
+    just those; the list is not built again.
     """
 
     def __init__(self, memory, view: MemoryView):
-        super().__init__(cells=[])
+        super().__init__(padding=10, border_radius=8, bgcolor=theme.CARD)
         self.memory = memory
         self.view = view
         self._saving = False
 
         self.content_text = ft.Text(
-            memory.content or "", tooltip=fact_key_tooltip(memory)
+            memory.content or "", tooltip=fact_key_tooltip(memory), selectable=True
         )
-        self.content_text_container = ft.Container(
-            content=self.content_text,
-            expand=True,
-            alignment=ft.Alignment.TOP_LEFT,
-        )
+        self.content_text_container = ft.Container(content=self.content_text)
 
         self.content_field = ft.TextField(
             value=memory.content or "",
@@ -119,15 +123,17 @@ class MemoryRow(ft.DataRow):
             max_lines=5,
         )
         self.content_field_container = ft.Container(
-            content=self.content_field,
-            expand=True,
-            visible=False,
-            alignment=ft.Alignment.TOP_LEFT,
+            content=self.content_field, visible=False
         )
 
-        self.importance_text = ft.Text(self._importance_label(memory))
+        self.importance_text = ft.Text(
+            self._importance_label(memory),
+            size=12,
+            color=theme.MUTED,
+            tooltip="От 1 (дреболия) до 10 (критично)",
+        )
         self.importance_dropdown = importance_dropdown(
-            memory.importance, width=90, visible=False
+            memory.importance, label="Важност", width=110, visible=False
         )
 
         self.edit_btn = ft.IconButton(
@@ -140,43 +146,47 @@ class MemoryRow(ft.DataRow):
             icon=ft.Icons.CANCEL, tooltip="Отказ", visible=False, on_click=self._cancel
         )
         self.delete_btn = ft.IconButton(
-            icon=ft.Icons.DELETE, tooltip="Изтрий", on_click=self._delete
+            icon=ft.Icons.DELETE_OUTLINE, tooltip="Изтрий", on_click=self._delete
         )
         self.activate_btn = ft.IconButton(
             icon=ft.Icons.CHECK,
             icon_color=theme.OK,
-            tooltip="Активирай",
+            tooltip="Активирай: Лили започва да го ползва",
             visible=memory.status == MEMORY_CANDIDATE,
             on_click=self._activate,
         )
-        self.status_text = ft.Text(memory.status or "")
+        words, color = status_view(memory)
+        self.status_text = ft.Text(words, size=12, color=color)
 
-        self.actions_row = ft.Row(
+        self.content = ft.Column(
             [
-                self.activate_btn,
-                self.edit_btn,
-                self.save_btn,
-                self.cancel_btn,
-                self.delete_btn,
-            ]
-        )
-
-        self.cells = [
-            ft.DataCell(
+                self.content_text_container,
+                self.content_field_container,
                 ft.Row(
-                    [self.content_text_container, self.content_field_container],
-                    expand=True,
-                    scroll=ft.ScrollMode.AUTO,
-                )
-            ),
-            ft.DataCell(ft.Row([self.importance_text, self.importance_dropdown])),
-            ft.DataCell(self.status_text),
-            ft.DataCell(self.actions_row),
-        ]
+                    [
+                        self.importance_text,
+                        self.importance_dropdown,
+                        # Takes what the others leave: the buttons stand at the end.
+                        ft.Container(self.status_text, expand=True),
+                        self.activate_btn,
+                        self.edit_btn,
+                        self.save_btn,
+                        self.cancel_btn,
+                        self.delete_btn,
+                    ],
+                    spacing=10,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+            ],
+            spacing=8,
+            tight=True,
+            # The field of an open edit is as wide as the card.
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
 
     @staticmethod
     def _importance_label(memory) -> str:
-        return "" if memory.importance is None else str(memory.importance)
+        return "" if memory.importance is None else f"Важност {memory.importance}"
 
     # ------------------------------------------------------------- edit state
     def _set_editing(self, editing: bool):
@@ -216,13 +226,13 @@ class MemoryRow(ft.DataRow):
 
     def _cancel(self, e):
         if self.view.is_kept_only_for_its_edit(self):
-            self.view.remove_memory_row(self)
+            self.view.remove_card(self)
             return
         self._reset_fields()
         self._set_editing(False)
 
     def apply(self, memory):
-        """Refresh the row from a server response without rebuilding the table."""
+        """Refresh the card from a server response without building the list again."""
         self.refresh(memory)
         self._reset_fields()
 
@@ -232,7 +242,7 @@ class MemoryRow(ft.DataRow):
         self.content_text.value = memory.content or ""
         self.content_text.tooltip = fact_key_tooltip(memory)
         self.importance_text.value = self._importance_label(memory)
-        self.status_text.value = memory.status or ""
+        self.status_text.value, self.status_text.color = status_view(memory)
         self.activate_btn.visible = memory.status == MEMORY_CANDIDATE
         safe_update(
             self.view,
@@ -322,21 +332,21 @@ class MemoryRow(ft.DataRow):
         confirmed = await confirm_dialog(
             self.view.page_ref,
             "Изтриване на спомен",
-            "Сигурни ли сте, че искате да изтриете този спомен?",
+            "Да изтрия ли този спомен? Лили вече няма да го знае.",
         )
         if not confirmed:
             return
 
         memory_id = self.memory.id
         # A 404 counts as done: the memory is gone already (deleted from another
-        # client), so the row goes too.
+        # client), so the card goes too.
         if await delete_on_backend(
             self.view.page_ref,
             lambda: self.view.api_client.delete_memory(memory_id),
             "спомена",
             f"memory {memory_id}",
         ):
-            self.view.remove_memory_row(self)
+            self.view.remove_card(self)
 
 
 class MemoryView(ft.Container):
@@ -351,17 +361,18 @@ class MemoryView(ft.Container):
         self.memories = []
         self.alignment = ft.Alignment.TOP_CENTER
         self.expand = True
+        self.padding = 10
 
         self.status_dropdown = ft.Dropdown(
-            label="Филтър по статус",
+            label="Кои спомени",
             options=[
                 ft.DropdownOption(FILTER_ALL),
-                ft.DropdownOption(MEMORY_ACTIVE),
-                ft.DropdownOption(MEMORY_CANDIDATE),
+                ft.DropdownOption(MEMORY_ACTIVE, "Активни"),
+                ft.DropdownOption(MEMORY_CANDIDATE, "Чакат активиране"),
             ],
             value=FILTER_ALL,
             on_select=self.on_filter_change,
-            width=200,
+            width=220,
         )
 
         self.refresh_btn = ft.Button(
@@ -380,16 +391,11 @@ class MemoryView(ft.Container):
             width=16, height=16, stroke_width=2, visible=False
         )
 
-        self.data_table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("Съдържание")),
-                ft.DataColumn(
-                    ft.Text("Важност", tooltip="От 1 (дреболия) до 10 (критично)")
-                ),
-                ft.DataColumn(ft.Text("Статус")),
-                ft.DataColumn(ft.Text("Действия")),
-            ],
-            rows=[],
+        # One card for each memory: a table put its buttons outside the window.
+        self.list_column = ft.Column(
+            spacing=8,
+            width=LIST_WIDTH,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
 
         self.empty_hint = ft.Text(
@@ -403,7 +409,7 @@ class MemoryView(ft.Container):
                 ft.Text("Чакат потвърждение", weight=ft.FontWeight.BOLD),
                 self.proposals_column,
             ],
-            width=SECTION_WIDTH,
+            width=LIST_WIDTH,
             visible=False,
         )
 
@@ -422,7 +428,7 @@ class MemoryView(ft.Container):
             visible=False,
         )
 
-        # One scroll for the whole tab. The table used to have a scroll of its own in
+        # One scroll for the whole tab. The list used to have a scroll of its own in
         # what the sections above it left: with the rules open that was nothing at all.
         self.content = ft.Column(
             controls=[
@@ -442,16 +448,10 @@ class MemoryView(ft.Container):
                     padding=ft.Padding.only(top=8),
                 ),
                 self.proposals_section,
-                ft.Container(content=self.rules_tile, width=SECTION_WIDTH),
-                ft.Container(content=self.style_tile, width=SECTION_WIDTH),
+                ft.Container(content=self.rules_tile, width=LIST_WIDTH),
+                ft.Container(content=self.style_tile, width=LIST_WIDTH),
                 self.empty_hint,
-                ft.Row(
-                    [self.data_table],
-                    scroll=ft.ScrollMode.ADAPTIVE,
-                    # A scrollable row is as wide as the tab; without this the table
-                    # sits at its left edge instead of in the middle.
-                    alignment=ft.MainAxisAlignment.CENTER,
-                ),
+                self.list_column,
             ],
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             scroll=ft.ScrollMode.AUTO,
@@ -534,7 +534,7 @@ class MemoryView(ft.Container):
             return
 
         self.memories = memories
-        self.update_table()
+        self.update_list()
 
     async def on_filter_change(self, e):
         if self._filter_task is not None and not self._filter_task.done():
@@ -559,9 +559,9 @@ class MemoryView(ft.Container):
 
     # ------------------------------------------- proposals and global rules
     async def load_proposals_and_rules(self, *_args):
-        """Fill the two sections above the table.
+        """Fill the two sections above the memories.
 
-        They are an addition to the table: a failure (an older backend without
+        They are an addition to the list: a failure (an older backend without
         these endpoints, or no connection) is logged and leaves them as they
         were, instead of an error on top of the memories.
         """
@@ -579,7 +579,7 @@ class MemoryView(ft.Container):
         safe_update(self, self.proposals_section)
 
     def _on_proposal_decided(self, proposal, approved: bool):
-        """A saved proposal changes the table or the rules; the card keeps its result."""
+        """A saved proposal changes the memories or the rules; the card keeps its result."""
         if approved and self.page_ref is not None:
             self.page_ref.run_task(self._reload_after_approval)
 
@@ -712,38 +712,38 @@ class MemoryView(ft.Container):
         close_dialog(self.new_dialog)
         show_snackbar(self.page_ref, "Споменът е добавен!", success=True)
         # Re-read instead of inserting locally: the active status filter decides
-        # whether the new memory belongs in the table at all.
+        # whether the new memory belongs in the list at all.
         await self.load_memories()
 
-    # ----------------------------------------------------------------- table
-    def update_table(self):
-        """Build the rows again, except the ones that are being edited.
+    # ------------------------------------------------------------ the list
+    def update_list(self):
+        """Build the cards again, except the ones that are being edited.
 
         The list is read again on every visit to the tab, and what the user has typed
-        exists only in the row. An edited row stays even when its memory is not in the
-        list any more (another filter): on top, until it is saved or given up.
+        exists only in the card. An edited card stays even when its memory is not in
+        the list any more (another filter): on top, until it is saved or given up.
         """
         edited = {
-            row.memory.id: row
-            for row in self.data_table.rows
-            if row.is_edited and row.memory.id
+            card.memory.id: card
+            for card in self.list_column.controls
+            if card.is_edited and card.memory.id
         }
-        rows = []
+        cards = []
         for memory in self.memories:
-            row = edited.pop(memory.id, None)
-            if row is None:
-                row = MemoryRow(memory, self)
+            card = edited.pop(memory.id, None)
+            if card is None:
+                card = MemoryCard(memory, self)
             else:
-                row.refresh(memory)
-            rows.append(row)
-        self.data_table.rows[:] = [*edited.values(), *rows]
-        self.empty_hint.visible = not self.data_table.rows
-        # Only the table and the hint are re-sent, not the whole view.
-        safe_update(self, self.data_table, self.empty_hint)
+                card.refresh(memory)
+            cards.append(card)
+        self.list_column.controls[:] = [*edited.values(), *cards]
+        self.empty_hint.visible = not self.list_column.controls
+        # Only the list and the hint are re-sent, not the whole view.
+        safe_update(self, self.list_column, self.empty_hint)
 
-    def is_kept_only_for_its_edit(self, row: MemoryRow) -> bool:
-        """True for an edited row whose memory is not in the list any more."""
-        return all(memory.id != row.memory.id for memory in self.memories)
+    def is_kept_only_for_its_edit(self, card: MemoryCard) -> bool:
+        """True for an edited card whose memory is not in the list any more."""
+        return all(memory.id != card.memory.id for memory in self.memories)
 
     def replace_memory(self, memory):
         """Keep ``self.memories`` in sync without re-rendering anything."""
@@ -753,12 +753,12 @@ class MemoryView(ft.Container):
                 return
         self.memories.append(memory)
 
-    def remove_memory_row(self, row: MemoryRow):
-        memory_id = row.memory.id
+    def remove_card(self, card: MemoryCard):
+        memory_id = card.memory.id
         self.memories = [m for m in self.memories if m.id != memory_id]
         try:
-            self.data_table.rows.remove(row)
+            self.list_column.controls.remove(card)
         except ValueError:
             pass
-        self.empty_hint.visible = not self.data_table.rows
-        safe_update(self, self.data_table, self.empty_hint)
+        self.empty_hint.visible = not self.list_column.controls
+        safe_update(self, self.list_column, self.empty_hint)
