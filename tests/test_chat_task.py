@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock
 
@@ -11,7 +12,8 @@ import respx
 
 import views.chat_task as chat_task
 from api.client import APIClient
-from api.models import TaskPlan
+from api.models import Message, TaskPlan
+from api.stream import TextChunk
 from state.settings import Settings, save_settings
 from views.chat import ChatView
 from views.chat_task import task_line
@@ -174,6 +176,75 @@ async def test_reads_that_fail_while_the_task_goes_on_keep_the_bar(
         r for r in caplog.records if "task of the conversation" in r.getMessage()
     ]
     assert len(warnings) == 1, "one line when it starts to fail"
+
+
+def said(message_id: str, role: str, text: str) -> Message:
+    return Message(id=message_id, role=role, content=text)
+
+
+@pytest.mark.parametrize("seen_ending", ["during-the-answer", "after-the-answer"])
+@pytest.mark.asyncio
+async def test_a_report_written_during_an_answer_is_drawn_after_it(
+    mock_page, mock_api_client, monkeypatch, seen_ending
+):
+    """The backend does not wait for the answer: question, REPORT, answer."""
+    seed()
+    monkeypatch.setattr(chat_task, "TASK_POLL_INTERVAL", 0.01)
+    view = make_view(mock_page, mock_api_client)
+    tasks = []
+
+    def run_task(handler, *args):
+        tasks.append(asyncio.ensure_future(handler(*args)))
+        return tasks[-1]
+
+    mock_page.run_task.side_effect = run_task
+    history = [said("q1", "user", "направи го"), said("a1", "assistant", "започвам")]
+
+    async def get_messages(session_id=None, limit=None, before=None):
+        return history[-limit:] if limit else list(history)
+
+    now = {"plan": plan()}
+    mock_api_client.get_messages = AsyncMock(side_effect=get_messages)
+    mock_api_client.get_task_plan = AsyncMock(side_effect=lambda _s: now["plan"])
+    mock_api_client.list_attachments = AsyncMock(return_value=[])
+    await view.load_history()
+    view._start_task_watch()
+    await asyncio.sleep(0.03)
+    assert view.task_bar.visible is True
+
+    started, gate = asyncio.Event(), asyncio.Event()
+
+    async def stream(**_kwargs):
+        yield TextChunk("на втория")
+        started.set()
+        await gate.wait()
+
+    mock_api_client.stream_chat = MagicMock(side_effect=lambda **kw: stream(**kw))
+    view.input_field.value = "докъде стигна?"
+    sending = asyncio.ensure_future(view.send_message_click(None))
+    await started.wait()
+    being_written = view._messages_on_screen()[-1]
+    history += [said("q2", "user", "докъде стигна?"), said("r", "assistant", "ОТЧЕТ")]
+    if seen_ending == "during-the-answer":
+        now["plan"] = plan(status="done")
+        await asyncio.sleep(0.05)
+        assert view._messages_on_screen()[-1] is being_written, "it is not drawn over"
+    history.append(said("a2", "assistant", "на втория"))
+    gate.set()
+    await sending
+    now["plan"] = plan(status="done")
+    await asyncio.sleep(0.05)
+
+    assert [m.text_value for m in view._messages_on_screen()] == [
+        "направи го",
+        "започвам",
+        "докъде стигна?",
+        "ОТЧЕТ",
+        "на втория",
+    ]
+    assert view.task_bar.visible is False
+    for task in tasks:
+        task.cancel()
 
 
 @pytest.mark.asyncio

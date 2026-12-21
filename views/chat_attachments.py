@@ -48,6 +48,7 @@ from views.ui_utils import (
     file_kind,
     is_unexpected,
     safe_update,
+    show_notice,
     show_snackbar,
 )
 
@@ -151,7 +152,7 @@ class ChatAttachmentsMixin:
                     # A PDF, a DOCX…: the backend reads its text (P117).
                     if size > MAX_DOCUMENT_BYTES:
                         raise NotAttachable(picked.name, DOCUMENT_TOO_BIG_TEXT)
-                    show_snackbar(self.page_ref, f"Чета текста на „{picked.name}“…")
+                    show_notice(self.page_ref, f"Чета текста на „{picked.name}“…")
                     await self._store_document(
                         session_id, Path(picked.path), picked.name
                     )

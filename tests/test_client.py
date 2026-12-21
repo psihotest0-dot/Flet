@@ -1,3 +1,4 @@
+import contextlib
 import json
 import logging
 from pathlib import Path
@@ -1472,3 +1473,28 @@ async def test_refused_stream_request_is_logged_and_raised(client, caplog):
 
     assert exc_info.value.status == 400
     assert "POST /chat/regenerate -> HTTP 400: no user message found" in caplog.text
+
+
+# ------------------------------------------------- how long a write may take
+@respx.mock
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda c: c.create_memory("x"),
+        lambda c: c.update_memory("m1", "x", "active", 5),
+        lambda c: c.approve_proposal(1),
+    ],
+    ids=["create", "update", "approve"],
+)
+@pytest.mark.asyncio
+async def test_a_write_that_saves_a_memory_waits_for_its_embedding(client, write):
+    # The backend waits up to 30 s for the embedder. Given up after httpx's 5 s, the
+    # memory was "not saved" on the screen and saved on the backend.
+    route = respx.route().mock(return_value=httpx.Response(200, json={"id": "1"}))
+
+    with contextlib.suppress(ValueError):  # the answer is not what is looked at
+        await write(client)
+
+    timeout = route.calls.last.request.extensions["timeout"]
+    assert timeout["read"] > 30
+    assert timeout["connect"] == 5.0, "a backend that is away is still said at once"

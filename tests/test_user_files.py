@@ -860,6 +860,8 @@ async def test_saving_in_the_library_can_be_left(mock_page, snackbars, monkeypat
 
 @pytest.mark.asyncio
 async def test_a_text_the_library_has_is_said_so(mock_page, snackbars, monkeypatch):
+    notice = MagicMock()
+    monkeypatch.setattr(user_files_module, "show_notice", notice)
     api_client = make_api()
     api_client.add_user_file_to_library = AsyncMock(
         return_value=LibraryAddResult(file_id="f", file_name="a.md", duplicate=True)
@@ -871,7 +873,8 @@ async def test_a_text_the_library_has_is_said_so(mock_page, snackbars, monkeypat
 
     await view.add_to_library(UserFileInfo(name="a.md"))
 
-    assert snackbars.call_args.args[1] == "Библиотеката вече има същия текст."
+    assert notice.call_args.args[1] == "Библиотеката вече има същия текст."
+    snackbars.assert_not_called()  # nothing went wrong
 
 
 @pytest.mark.asyncio

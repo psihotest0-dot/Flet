@@ -392,7 +392,9 @@ def after_own_turns(page: list, before: str | None, sent: list) -> list | None:
     empty conversation), ``sent`` the text each turn sent (``None``: a regeneration).
     Each turn is its user message with exactly that text and, if there is one, the answer
     right after it. ``None`` when the page cannot be matched to the turns: the caller then
-    reads the whole history again rather than draw a message twice or not at all.
+    reads the whole history again rather than draw a message twice or not at all. Two
+    answers in a row are such a page: one is the report of a task (``views.chat_task``),
+    and nothing says which.
     """
     ids = [message.id for message in page]
     if before == EMPTY_TAIL:
@@ -414,4 +416,6 @@ def after_own_turns(page: list, before: str | None, sent: list) -> list | None:
         position += 1
         if position < len(rest) and rest[position].role == "assistant":
             position += 1
+            if position < len(rest) and rest[position].role == "assistant":
+                return None
     return rest[position:]

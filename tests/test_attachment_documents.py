@@ -131,7 +131,10 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
         picked(tmp_path, "доклад.pdf", b"%PDF-1.4 \x00 binary"),
         picked(tmp_path, "main.go", b"package main\n"),
     ]
-    with patch("views.chat_attachments.show_snackbar") as snackbar:
+    with (
+        patch("views.chat_attachments.show_snackbar") as snackbar,
+        patch("views.chat_attachments.show_notice") as notice,
+    ):
         await view.attach_files(files)
 
     sent = mock_api_client.upload_attachment_document.await_args
@@ -141,7 +144,8 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
         "main.go"
     ]
     reports = [c.args[1] for c in snackbar.call_args_list]
-    assert "Чета текста на „доклад.pdf“…" in reports
+    # Work that goes on, not an error: it used to come in red.
+    assert notice.call_args.args[1] == "Чета текста на „доклад.pdf“…"
     assert any("доклад.pdf" in r and "main.go" in r for r in reports)
 
 

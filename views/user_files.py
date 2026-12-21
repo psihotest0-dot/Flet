@@ -36,6 +36,7 @@ from views.ui_utils import (
     is_unexpected,
     open_dialog,
     safe_update,
+    show_notice,
     show_snackbar,
 )
 
@@ -331,7 +332,7 @@ class UserFilesView(ReadTab):
             )
             return
         if result.duplicate:
-            show_snackbar(self.page_ref, "Библиотеката вече има същия текст.")
+            show_notice(self.page_ref, "Библиотеката вече има същия текст.")
         else:
             show_snackbar(
                 self.page_ref,

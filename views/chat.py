@@ -28,6 +28,7 @@ from state.chat_sessions import (
     is_paired_session,
     next_chat_name,
     normalize_chat_sessions,
+    remove_chat_session,
     rename_chat_session,
     reset_chat_session,
     resolve_session_id,
@@ -66,6 +67,7 @@ from views.ui_utils import (
     is_unexpected,
     open_dialog,
     safe_update,
+    show_notice,
     show_snackbar,
 )
 
@@ -319,10 +321,20 @@ class ChatView(
             icon=ft.Icons.SAVE_ALT,
             on_click=self.on_export_click,
         )
+        self.remove_item = ft.PopupMenuItem(
+            content="Махни чата от списъка",
+            icon=ft.Icons.PLAYLIST_REMOVE,
+            on_click=self.on_remove_chat_click,
+        )
         self.more_btn = ft.PopupMenuButton(
             icon=ft.Icons.MORE_VERT,
             tooltip="Още за този чат",
-            items=[self.rename_item, self.copy_item, self.export_item],
+            items=[
+                self.rename_item,
+                self.copy_item,
+                self.export_item,
+                self.remove_item,
+            ],
         )
 
         self.top_row = ft.Row(
@@ -487,6 +499,7 @@ class ChatView(
         self.delete_chat_btn.disabled = streaming
         self.copy_item.disabled = streaming
         self.export_item.disabled = streaming
+        self.remove_item.disabled = streaming
         safe_update(
             self, self.send_btn, self.stop_btn, self.delete_chat_btn, self.more_btn
         )
@@ -664,8 +677,23 @@ class ChatView(
 
         self._activate_session(session_id)
 
+    def _is_unused(self) -> bool:
+        """Whether nothing was ever put into the open chat: no message, file or book."""
+        return (
+            self._tail_id == EMPTY_TAIL
+            and not self._messages_on_screen()
+            and not self.attachments
+            and self.pinned_book is None
+            and not is_paired_session(self.session_id)
+        )
+
     async def on_new_chat_click(self, e):
         if not await self._may_leave_answer():
+            return
+        if self._is_unused():
+            # Each press used to leave one more empty chat in the list.
+            show_notice(self.page_ref, "Този чат е нов и празен — пиши направо тук.")
+            self._focus_input()
             return
         settings = self.settings
         chats = normalize_chat_sessions(settings)
@@ -803,25 +831,8 @@ class ChatView(
             return
 
         old_id = self.session_id
-        archived = False
-        try:
-            if choice == TO_ARCHIVE:
-                result = await self.api_client.archive_session(old_id, name)
-                archived = result.archived
-            else:
-                await self.api_client.delete_session(old_id)
-        except Exception as ex:
-            logger.error(
-                "Failed to %s chat %s on the backend: %s",
-                "archive" if choice == TO_ARCHIVE else "delete",
-                old_id[:8],
-                ex,
-                exc_info=is_unexpected(ex),
-            )
-            show_snackbar(
-                self.page_ref,
-                f"Разговорът не беше изтрит, чатът е непроменен. {describe_error(ex)}",
-            )
+        archived = await self._clear_on_backend(old_id, name, choice)
+        if archived is None:
             return
 
         settings = self.settings
@@ -873,6 +884,95 @@ class ChatView(
             "Разговорът е в архива (бутонът „Архив на разговорите“ горе). Спомените са запазени."
             if archived
             else "Разговорът е изтрит. Спомените са запазени.",
+            success=True,
+        )
+
+    async def _clear_on_backend(
+        self, session_id: str, name: str, choice: str
+    ) -> bool | None:
+        """Archive or delete a conversation; ``None`` (and a message) when that failed.
+
+        ``True``: it is in the archive; ``False``: it is deleted, or there was nothing
+        in it to keep.
+        """
+        try:
+            if choice == TO_ARCHIVE:
+                return (
+                    await self.api_client.archive_session(session_id, name)
+                ).archived
+            await self.api_client.delete_session(session_id)
+        except Exception as ex:
+            logger.error(
+                "Failed to %s chat %s on the backend: %s",
+                "archive" if choice == TO_ARCHIVE else "delete",
+                session_id[:8],
+                ex,
+                exc_info=is_unexpected(ex),
+            )
+            show_snackbar(
+                self.page_ref,
+                f"Разговорът не беше изтрит, чатът е непроменен. {describe_error(ex)}",
+            )
+            return None
+        return False
+
+    async def on_remove_chat_click(self, e=None):
+        """Take the open chat off the list; its conversation goes to the archive first.
+
+        The id of the chat is the only key to the conversation, so it leaves the
+        settings only after the backend has kept the messages under an id of its own.
+        A chat shared with Telegram stays: the list gets it back at the next start.
+        """
+        if is_paired_session(self.session_id):
+            show_snackbar(
+                self.page_ref,
+                "Това е общият разговор с Telegram: той остава в списъка.",
+            )
+            return
+        if len(self.session_dropdown.options) < 2:
+            show_snackbar(self.page_ref, "Това е единственият чат, затова остава.")
+            return
+
+        old_id = self.session_id
+        name = self._chat_name() or "Този чат"
+        if not await confirm_dialog(
+            self.page_ref,
+            "Махане на чата от списъка",
+            f"„{name}“ изчезва от списъка, а разговорът отива в архива (бутонът "
+            "„Архив на разговорите“ горе): там можеш да го прочетеш или да го изтриеш "
+            "завинаги. Прикачените файлове се махат, спомените на Лили остават.",
+            confirm_text="Махни го",
+            destructive=False,
+        ):
+            return
+        if self._is_streaming or self.session_id != old_id:
+            return
+        archived = await self._clear_on_backend(old_id, name, TO_ARCHIVE)
+        if archived is None:
+            return
+
+        settings = self.settings
+        snapshot = settings.snapshot()
+        next_id = remove_chat_session(settings, old_id)
+        if next_id is None:
+            return
+        if not save_settings(settings):
+            # The chat stays in the list, empty: that is what the backend has now.
+            settings.restore(snapshot)
+            self._activate_session(old_id, reload_history=False)
+            show_snackbar(self.page_ref, SETTINGS_NOT_SAVED_TEXT)
+            return
+        logger.info(
+            "Chat %s was taken off the list (%s).",
+            old_id[:8],
+            "archived" if archived else "it was empty",
+        )
+        self._apply_session_options(normalize_chat_sessions(settings), next_id)
+        self._activate_session(next_id)
+        show_snackbar(
+            self.page_ref,
+            f"„{name}“ е махнат от списъка."
+            + (" Разговорът е в архива." if archived else ""),
             success=True,
         )
 
@@ -958,6 +1058,10 @@ class ChatView(
     async def load_history(self, *_args):
         """Render the session history with a single UI update at the end."""
         session_id = self.session_id
+        if self._is_streaming:
+            # What is read now would lack the answer that is being written.
+            self._reload_after_turn = True
+            return
         try:
             messages = await self.api_client.get_messages(
                 session_id=session_id, limit=HISTORY_REQUEST_LIMIT
@@ -982,9 +1086,9 @@ class ChatView(
         if session_id != self.session_id:
             return
         if self._is_streaming:
-            # Drawn now, it would take the answer being written off the screen (a bill
-            # read meanwhile, or a message sent before the history came): it is read
-            # again when the turn ends (``_reload_if_waiting``).
+            # Drawn now, it would take the answer being written off the screen (a
+            # message sent before the history came): it is read again when the turn
+            # ends (``_reload_if_waiting``).
             self._reload_after_turn = True
             return
 

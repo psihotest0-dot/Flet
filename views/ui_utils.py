@@ -217,12 +217,18 @@ def describe_error(error: BaseException) -> str:
 
 def show_snackbar(page: ft.Page | None, message: str, success: bool = False) -> None:
     """Show a red (error) or green (success) snackbar on the given page."""
+    _show_toast(page, message, theme.TOAST_OK if success else theme.TOAST_PROBLEM)
+
+
+def show_notice(page: ft.Page | None, message: str) -> None:
+    """Show a grey snackbar: what is said is neither an error nor a success."""
+    _show_toast(page, message, theme.TOAST_NOTICE)
+
+
+def _show_toast(page: ft.Page | None, message: str, color: str) -> None:
     open_dialog(
         page,
-        ft.SnackBar(
-            content=ft.Text(message, color=ft.Colors.WHITE),
-            bgcolor=theme.TOAST_OK if success else theme.TOAST_PROBLEM,
-        ),
+        ft.SnackBar(content=ft.Text(message, color=ft.Colors.WHITE), bgcolor=color),
     )
 
 

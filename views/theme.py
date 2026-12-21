@@ -45,6 +45,7 @@ ON_PROBLEM_BACKGROUND = C.ON_ERROR_CONTAINER
 # A snackbar brings its own background and white text, so it needs no role.
 TOAST_OK = C.GREEN_700
 TOAST_PROBLEM = C.RED_700
+TOAST_NOTICE = C.BLUE_GREY_700  # neither: something goes on, or there is nothing to do
 
 
 def _theme(*, lili: str, attention: str) -> ft.Theme:

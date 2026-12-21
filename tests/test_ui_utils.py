@@ -28,6 +28,7 @@ from views.ui_utils import (
     is_unexpected,
     open_dialog,
     open_url,
+    show_notice,
     show_snackbar,
 )
 
@@ -322,6 +323,15 @@ def test_snackbar_is_red_for_an_error_and_green_for_a_success(
     assert isinstance(bar, ft.SnackBar)
     assert bar.content.value == "текст"
     assert bar.bgcolor == color
+
+
+def test_a_notice_is_neither_red_nor_green(mock_page):
+    show_notice(mock_page, "Чета…")
+
+    bar = mock_page.show_dialog.call_args.args[0]
+    assert bar.content.value == "Чета…"
+    assert bar.bgcolor == theme.TOAST_NOTICE
+    assert bar.bgcolor not in (theme.TOAST_PROBLEM, theme.TOAST_OK)
 
 
 def test_snackbar_without_a_page_does_nothing():

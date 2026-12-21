@@ -80,6 +80,12 @@ STREAM_ASKS: dict[str, bool] = {
 }
 
 
+# A write that saves a memory waits for its embedding, which the backend gives up to 30 s
+# (EMBEDDER_TIMEOUT_SECONDS): when the graphics card is busy with an answer it takes them.
+# With httpx's 5 s the app said "error" for a memory that was then saved.
+EMBEDDING_TIMEOUT = httpx.Timeout(5.0, read=45.0)
+
+
 def _loggable_path(path: str) -> str:
     """The path of a request as the log may hold it.
 
@@ -470,7 +476,9 @@ class APIClient:
         )
         if metadata is not None:
             payload["metadata"] = metadata
-        response = await self.client.post("/memories", json=payload)
+        response = await self.client.post(
+            "/memories", json=payload, timeout=EMBEDDING_TIMEOUT
+        )
         _raise_for_status(response)
         memory = Memory(**response.json())
         # The text of a memory is personal - only its id, status and importance are logged.
@@ -529,7 +537,9 @@ class APIClient:
         payload = {"content": content, "status": status, "importance": importance}
         if metadata is not None:
             payload["metadata"] = metadata
-        response = await self.client.put(f"/memories/{memory_id}", json=payload)
+        response = await self.client.put(
+            f"/memories/{memory_id}", json=payload, timeout=EMBEDDING_TIMEOUT
+        )
         _raise_for_status(response)
         logger.info(
             "Memory %s updated (status %s, importance %s).",
@@ -578,7 +588,10 @@ class APIClient:
         return await self._decide_proposal(proposal_id, "reject")
 
     async def _decide_proposal(self, proposal_id: int, verb: str) -> Proposal:
-        response = await self.client.post(f"/proposals/{proposal_id}/{verb}")
+        # An approved memory is embedded like one written by hand.
+        response = await self.client.post(
+            f"/proposals/{proposal_id}/{verb}", timeout=EMBEDDING_TIMEOUT
+        )
         _raise_for_status(response)
         logger.info("Proposal %s: %s.", proposal_id, verb)
         return Proposal(**response.json())

@@ -24,6 +24,7 @@ from views.ui_utils import (
     error_for_log,
     file_kind,
     is_unexpected,
+    show_notice,
     show_snackbar,
 )
 
@@ -74,7 +75,7 @@ class ChatBillsMixin:
     async def send_bill(self, path: Path, name: str) -> None:
         """Send one bill and show the answer in the conversation."""
         session_id = self.session_id
-        show_snackbar(self.page_ref, f"Чета сметката „{name}“…", success=True)
+        show_notice(self.page_ref, f"Чета сметката „{name}“…")
         try:
             await self.api_client.upload_bill(session_id, path, name)
         except Exception as ex:

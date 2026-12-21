@@ -53,9 +53,9 @@ def test_every_name_of_the_theme_module_is_a_role_or_a_toast_shade():
         if name.isupper() and isinstance(value, ft.Colors)
     }
 
-    # The two toast shades and the plain green carry their own background or are
+    # The three toast shades and the plain green carry their own background or are
     # one shade for both backgrounds; everything else must be a role.
-    shades = {"OK", "TOAST_OK", "TOAST_PROBLEM", "SEED"}
+    shades = {"OK", "TOAST_OK", "TOAST_PROBLEM", "TOAST_NOTICE", "SEED"}
     assert names
     for name, value in names.items():
         assert name in shades or value.name in ROLES, (name, value)

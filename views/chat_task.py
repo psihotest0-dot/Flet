@@ -4,12 +4,11 @@
 backend, one document at a time, minutes long. While it goes on, ``ChatTaskMixin`` shows over the
 input what it is and how far it got ("⏳ ключовите факти на всеки от 3 документа — 1 от 3 · сега:
 …"), read from ``GET /task-plan`` every few seconds. When it ends the bar goes away and the report
-the backend wrote in the conversation is drawn (``refresh_paired_chat`` adds what is newer than
-the screen). Only a task of the server (``kind`` set) is shown; the chat itself still answers
+the backend wrote in the conversation is drawn (``_draw_report``). Only a task of the server (``kind`` set) is shown; the chat itself still answers
 "докъде стигна?" and "спри".
 
 It is a part of ``ChatView``: it works on ``api_client``, ``session_id``, ``page_ref``,
-``task_bar`` and ``_task_watch``, and calls ``refresh_paired_chat``.
+``task_bar`` and ``_task_watch``, and calls ``refresh_paired_chat`` and ``load_history``.
 """
 
 from __future__ import annotations
@@ -115,7 +114,7 @@ class ChatTaskMixin:
                 if shown:
                     # The backend wrote the report in the conversation: draw it.
                     try:
-                        await self.refresh_paired_chat()
+                        await self._draw_report()
                     except Exception as ex:
                         logger.warning(
                             "Could not draw the report of the task: %s",
@@ -129,6 +128,18 @@ class ChatTaskMixin:
                 await self._learn_tail()
             shown = True
             await asyncio.sleep(TASK_POLL_INTERVAL)
+
+    async def _draw_report(self) -> None:
+        """Draw what the end of the task added to the conversation.
+
+        The backend writes the report without waiting for an answer that goes on, so
+        with a turn of the app meanwhile it may stand between its question and its
+        answer. Then the whole history is read, after that answer (``load_history``).
+        """
+        if self._is_streaming or self._unseen_turns is not None:
+            await self.load_history()
+        else:
+            await self.refresh_paired_chat()
 
     def _show_task(self, plan: TaskPlan | None) -> None:
         self.task_bar.visible = plan is not None

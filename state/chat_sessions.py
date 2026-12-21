@@ -186,6 +186,25 @@ def restart_chat_session(settings: Settings, session_id: str) -> str | None:
     return new_id
 
 
+def remove_chat_session(settings: Settings, session_id: str) -> str | None:
+    """Take a chat off the list; return the id of the chat that is open instead.
+
+    The caller has put its conversation in the archive first: the id that leaves the
+    settings here is the only key to it. The chat that followed it in the list opens,
+    or the one before it. ``None`` - and nothing changes - when the chat is not in the
+    list, is the only one, or is shared with Telegram (it would come back).
+    """
+    chats = normalize_chat_sessions(settings)
+    index = next((i for i, chat in enumerate(chats) if chat.id == session_id), None)
+    if index is None or len(chats) < 2 or is_paired_session(session_id):
+        return None
+    del chats[index]
+    following = chats[min(index, len(chats) - 1)].id
+    store_chat_sessions(settings, chats, following)
+    settings.cloud_modes.pop(session_id, None)
+    return following
+
+
 def is_paired_session(session_id: str | None) -> bool:
     """Whether ``session_id`` is a conversation shared with Telegram (``tg-<chat id>``)."""
     return bool(session_id) and str(session_id).startswith(PAIRED_SESSION_PREFIX)

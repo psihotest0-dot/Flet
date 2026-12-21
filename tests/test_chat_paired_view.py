@@ -984,10 +984,28 @@ async def test_a_history_drawn_again_forgets_the_turns(mock_page, api):
             [" hi "],
             ["m2", "m3"],
         ),
+        # The report of a task came during the answer: which of the two is which?
+        (
+            [
+                said("m1", "user", "hi"),
+                said("m2", "assistant", "report"),
+                said("m3", "assistant", "answer"),
+            ],
+            EMPTY_TAIL,
+            ["hi"],
+            None,
+        ),
         ([said("m1", "user", "hi")], None, ["hi"], None),
         ([said("m1", "assistant", "hi")], EMPTY_TAIL, ["hi"], None),
     ],
-    ids=["empty", "answered", "stopped-then-telegram", "end-unknown", "not-a-question"],
+    ids=[
+        "empty",
+        "answered",
+        "stopped-then-telegram",
+        "two-answers",
+        "end-unknown",
+        "not-a-question",
+    ],
 )
 def test_after_own_turns(page, before, sent, new):
     result = after_own_turns(page, before, sent)
