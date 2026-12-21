@@ -198,6 +198,11 @@ class MemoryRow(ft.DataRow):
             self.cancel_btn,
         )
 
+    @property
+    def is_edited(self) -> bool:
+        """True while the user has this memory open for editing."""
+        return bool(self.content_field_container.visible)
+
     def _reset_fields(self):
         """Put the editors back to what the server last returned."""
         self.content_field.value = self.memory.content or ""
@@ -210,16 +215,23 @@ class MemoryRow(ft.DataRow):
         self._set_editing(True)
 
     def _cancel(self, e):
+        if self.view.is_kept_only_for_its_edit(self):
+            self.view.remove_memory_row(self)
+            return
         self._reset_fields()
         self._set_editing(False)
 
     def apply(self, memory):
         """Refresh the row from a server response without rebuilding the table."""
+        self.refresh(memory)
+        self._reset_fields()
+
+    def refresh(self, memory):
+        """Show what the server has now; the fields of an open edit stay as they are."""
         self.memory = memory
         self.content_text.value = memory.content or ""
         self.content_text.tooltip = fact_key_tooltip(memory)
         self.importance_text.value = self._importance_label(memory)
-        self._reset_fields()
         self.status_text.value = memory.status or ""
         self.activate_btn.visible = memory.status == MEMORY_CANDIDATE
         safe_update(
@@ -410,37 +422,39 @@ class MemoryView(ft.Container):
             visible=False,
         )
 
+        # One scroll for the whole tab. The table used to have a scroll of its own in
+        # what the sections above it left: with the rules open that was nothing at all.
         self.content = ft.Column(
             controls=[
-                ft.Row(
-                    [
-                        self.status_dropdown,
-                        self.refresh_btn,
-                        self.new_btn,
-                        self.progress,
-                    ],
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ft.Container(
+                    ft.Row(
+                        [
+                            self.status_dropdown,
+                            self.refresh_btn,
+                            self.new_btn,
+                            self.progress,
+                        ],
+                        alignment=ft.MainAxisAlignment.CENTER,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    # The label of the filter stands on its border: a scrolled column
+                    # cuts what is over its top.
+                    padding=ft.Padding.only(top=8),
                 ),
                 self.proposals_section,
                 ft.Container(content=self.rules_tile, width=SECTION_WIDTH),
                 ft.Container(content=self.style_tile, width=SECTION_WIDTH),
                 self.empty_hint,
-                ft.Column(
-                    [
-                        ft.Row(
-                            [self.data_table],
-                            scroll=ft.ScrollMode.ADAPTIVE,
-                            # A scrollable row is as wide as the tab; without this the
-                            # table sits at its left edge instead of in the middle.
-                            alignment=ft.MainAxisAlignment.CENTER,
-                        ),
-                    ],
+                ft.Row(
+                    [self.data_table],
                     scroll=ft.ScrollMode.ADAPTIVE,
-                    expand=True,
+                    # A scrollable row is as wide as the tab; without this the table
+                    # sits at its left edge instead of in the middle.
+                    alignment=ft.MainAxisAlignment.CENTER,
                 ),
             ],
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
 
@@ -536,6 +550,10 @@ class MemoryView(ft.Container):
         self._filter_task = self.page_ref.run_task(debounced_load)
 
     async def on_refresh_click(self, e):
+        await self.refresh()
+
+    async def refresh(self, *_args):
+        """Read all three again: "Обнови", and each time the tab is opened again."""
         await self.load_memories()
         await self.load_proposals_and_rules()
 
@@ -699,12 +717,33 @@ class MemoryView(ft.Container):
 
     # ----------------------------------------------------------------- table
     def update_table(self):
-        self.data_table.rows.clear()
+        """Build the rows again, except the ones that are being edited.
+
+        The list is read again on every visit to the tab, and what the user has typed
+        exists only in the row. An edited row stays even when its memory is not in the
+        list any more (another filter): on top, until it is saved or given up.
+        """
+        edited = {
+            row.memory.id: row
+            for row in self.data_table.rows
+            if row.is_edited and row.memory.id
+        }
+        rows = []
         for memory in self.memories:
-            self.data_table.rows.append(MemoryRow(memory, self))
-        self.empty_hint.visible = not self.memories
+            row = edited.pop(memory.id, None)
+            if row is None:
+                row = MemoryRow(memory, self)
+            else:
+                row.refresh(memory)
+            rows.append(row)
+        self.data_table.rows[:] = [*edited.values(), *rows]
+        self.empty_hint.visible = not self.data_table.rows
         # Only the table and the hint are re-sent, not the whole view.
         safe_update(self, self.data_table, self.empty_hint)
+
+    def is_kept_only_for_its_edit(self, row: MemoryRow) -> bool:
+        """True for an edited row whose memory is not in the list any more."""
+        return all(memory.id != row.memory.id for memory in self.memories)
 
     def replace_memory(self, memory):
         """Keep ``self.memories`` in sync without re-rendering anything."""
@@ -721,5 +760,5 @@ class MemoryView(ft.Container):
             self.data_table.rows.remove(row)
         except ValueError:
             pass
-        self.empty_hint.visible = not self.memories
+        self.empty_hint.visible = not self.data_table.rows
         safe_update(self, self.data_table, self.empty_hint)

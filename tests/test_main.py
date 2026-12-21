@@ -732,7 +732,9 @@ async def test_connection_indicator_follows_the_saved_base_url(
 
 # ------------------------------------------------------------------ memory tab
 def select_tab(tabs: ft.Tabs, index: int) -> None:
-    tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=index)))
+    # Like the client: the control has the new index when the event comes.
+    tabs.selected_index = index
+    tabs.on_change(SimpleNamespace(control=tabs))
 
 
 def test_switching_chats_does_not_reload_the_memories(start_app, mock_page):
@@ -773,15 +775,16 @@ def test_memory_tab_reloads_each_time_it_is_opened_again(start_app, mock_page):
     # The chat tab, opened again, goes back to the end of its conversation.
     mock_page.run_task.reset_mock()
     select_tab(tabs, 1)
-    mock_page.run_task.assert_called_once_with(memory_view.load_memories)
+    # The proposals and the rules with it: Lili may have made a new one in the chat.
+    mock_page.run_task.assert_called_once_with(memory_view.refresh)
     assert tab_view(tabs, 1) is memory_view
 
 
 @pytest.mark.parametrize(
     ("index", "label", "view_class", "reload"),
     [
-        (1, "Памет", MemoryView, "load_memories"),
-        (2, "Файлове", FilesView, None),
+        (1, "Памет", MemoryView, "refresh"),
+        (2, "Файлове", FilesView, "initial_load"),
         (3, "Бот", OracleView, "refresh"),
         (4, "Файлове на Лили", UserFilesView, "refresh"),
         (5, "Дневникът на Лили", DiaryView, "refresh"),
@@ -811,9 +814,9 @@ def test_each_tab_has_its_label_its_view_and_its_reload(
         call.args[0].__name__
         for call in mock_page.run_task.call_args_list
         if getattr(call.args[0], "__self__", None) is view
-        and call.args[0].__name__ in ("load_memories", "refresh")
+        and call.args[0].__name__ in ("initial_load", "refresh")
     ]
-    assert reloads == ([] if reload is None else [reload])
+    assert reloads == [reload]
     assert tab_view(tabs, index) is view
 
 
@@ -1229,6 +1232,45 @@ def test_only_a_connection_that_came_back_says_so(start_app, mock_page, caplog):
     )
     assert "The backend does not answer." in caplog.text
     assert "The connection to the backend is back." in caplog.text
+
+
+def jobs_of(mock_page, view) -> list[str]:
+    """The names of the methods of ``view`` that were started as tasks."""
+    return [
+        call.args[0].__name__
+        for call in mock_page.run_task.call_args_list
+        if getattr(call.args[0], "__self__", None) is view
+    ]
+
+
+def test_a_connection_that_came_back_reads_the_chat_and_the_open_tab_again(
+    start_app, mock_page
+):
+    # What failed while the backend was away stayed empty until the user moved.
+    tabs = start_app()
+    _pill, _banner, on_change = connection_parts(mock_page)
+    select_tab(tabs, 1)
+    select_tab(tabs, 6)
+    chat, memory, bills = (tab_view(tabs, index) for index in (0, 1, 6))
+    on_change(False)
+    mock_page.run_task.reset_mock()
+
+    on_change(True)
+
+    assert "load_history" in jobs_of(mock_page, chat)
+    assert "load_paired_sessions" in jobs_of(mock_page, chat)
+    assert jobs_of(mock_page, bills) == ["refresh"]
+    assert jobs_of(mock_page, memory) == [], "read when it is opened, as always"
+
+
+def test_the_first_answer_of_the_backend_reads_nothing_twice(start_app, mock_page):
+    start_app()
+    _pill, _banner, on_change = connection_parts(mock_page)
+    mock_page.run_task.reset_mock()
+
+    on_change(True)
+
+    mock_page.run_task.assert_not_called()
 
 
 def test_the_banner_and_the_tooltip_name_the_address_that_is_set_now(

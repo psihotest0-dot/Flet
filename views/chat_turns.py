@@ -10,7 +10,8 @@ It is a part of ``ChatView`` and not a class of its own: it works on the state t
 ``chat_list``, ``input_field`` and ``_set_input``, ``add_message``, ``scroll_to_bottom``
 and ``_follow_stream``, ``_set_streaming_ui``, ``_chat_options``, ``load_history`` and the
 flags ``_is_streaming``, ``_stop_generation``, ``_stream_task``, ``_reload_after_turn``,
-``_last_assistant_msg`` and ``_last_assistant_row``.
+``_last_assistant_msg`` and ``_last_assistant_row``, ``_checking_turn`` and
+``_tail_id`` (``views.chat_paired``).
 """
 
 from __future__ import annotations
@@ -18,7 +19,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
+from enum import Enum, auto
 
+import flet as ft
 import httpx
 
 from api.errors import APIError, StreamError
@@ -37,6 +41,7 @@ from api.stream import (
     Working,
 )
 from views.attachments import estimate_message_tokens
+from views.chat_paired import EMPTY_TAIL
 from views.timeline import now
 from views.ui_utils import describe_error, is_unexpected, safe_update, show_snackbar
 
@@ -58,6 +63,61 @@ ACTIVITY_SECONDS_FROM = 5
 # the request waits for its turn (``event: queued``). Until the first real frame this is
 # what the wheel says, however long it takes.
 ACTIVITY_QUEUED_TEXT = "Чакам друг отговор в този разговор…"
+# "Опитай отново" under a message that failed: the backend is asked what it has of it.
+ACTIVITY_CHECKING_TEXT = "Проверявам дали съобщението е стигнало…"
+# How many of the newest messages that question reads: the message and its answer, and
+# a few that may have come after them (from Telegram, the report of a task).
+CHECK_PAGE_SIZE = 10
+
+
+@dataclass(frozen=True)
+class FailedTurn:
+    """What was sent in a turn that ended with an error or with "Спри".
+
+    Kept on the answer that failed (``ChatMessage.failed_turn``): the screen does not
+    know whether the backend has the message, so "Опитай отново" needs all of it.
+    """
+
+    text: str
+    options: dict
+    # What goes back into the field when the message does not arrive ("" for a button).
+    fallback: str
+    # The line of the chat with the message itself, above the failed answer.
+    question_row: ft.Row
+    # The id of the last stored message before this turn (``EMPTY_TAIL``: there was
+    # none, ``None``: not known).
+    before: str | None
+
+
+class Stored(Enum):
+    """What the backend has of a turn that failed."""
+
+    NOTHING = auto()
+    QUESTION = auto()
+    ANSWER = auto()
+
+
+def stored_part(page: list, turn: FailedTurn) -> Stored:
+    """What of ``turn`` is in ``page``, the newest messages of the conversation.
+
+    Only what came after ``turn.before`` can be of this turn: the same words may have
+    been asked, and answered, earlier. When that is not known, only a question without
+    an answer at the very end is taken for it - regenerating it replaces nothing.
+    """
+    ids = [message.id for message in page]
+    if turn.before == EMPTY_TAIL:
+        rest = page
+    elif turn.before is not None and turn.before in ids:
+        rest = page[ids.index(turn.before) + 1 :]
+    else:
+        rest = page[-1:]
+    for position, message in enumerate(rest):
+        if message.role == "user" and (
+            (message.content or "").strip() == turn.text.strip()
+        ):
+            last = position == len(rest) - 1
+            return Stored.QUESTION if last else Stored.ANSWER
+    return Stored.NOTHING
 
 
 def activity_label(silent_for: float) -> str:
@@ -299,22 +359,40 @@ class ChatTurnsMixin:
         )
         await self._send_turn(word, self._chat_options())
 
-    async def _send_turn(self, text: str, options: dict, fallback_user_text=""):
+    def _known_end(self) -> str | None:
+        """The id of the last message the backend is known to have; ``None``: not known."""
+        if self._tail_id is not None:
+            return self._tail_id
+        last = self._last_assistant_msg
+        if last is None:
+            return None
+        return last.failed_turn.before if last.failed_turn else last.message_id
+
+    async def _send_turn(
+        self,
+        text: str,
+        options: dict,
+        fallback_user_text="",
+        before: str | None = None,
+    ):
         """Send ``text`` as the person's next message and stream the answer under it.
 
         ``fallback_user_text`` goes back into the field when the message did not reach
-        the backend; a button leaves the field alone.
+        the backend; a button leaves the field alone. ``before`` is the last stored
+        message, when the caller knows it better than the screen (a message sent again).
         """
         self._is_streaming = True
         self._stop_generation = False
         session_id = self.session_id
+        if before is None:
+            before = self._known_end()
         self._set_streaming_ui(True)
 
         if self._last_assistant_msg:
             self._last_assistant_msg.set_regenerate_visible(False)
             self._last_assistant_msg.hide_yes_buttons()
 
-        self.add_message("user", text, notify=False, created_at=now())
+        question = self.add_message("user", text, notify=False, created_at=now())
         chat_message = self.add_message("assistant", "", notify=False, created_at=now())
         safe_update(self)
         self.scroll_to_bottom()
@@ -341,13 +419,20 @@ class ChatTurnsMixin:
                 if stopped:
                     # The backend never stores a half-written answer.
                     chat_message.show_stopped_note()
+                if stopped or error is not None:
+                    # The backend may not have the message: "Опитай отново" asks first.
+                    chat_message.failed_turn = FailedTurn(
+                        text, options, fallback_user_text, question.row, before
+                    )
                 # The turn added messages the screen has no ids for (views.chat_paired).
                 self._forget_tail(text)
-                self._reload_if_waiting()
                 # A "да" may have started a task of the server (views.chat_task).
                 self._start_task_watch()
                 # "Закачи книгата …" pins a book by words (views.chat_book).
                 self._refresh_book()
+            # Also when another chat was opened meanwhile: its history may have come
+            # while this answer was still being closed.
+            self._reload_if_waiting()
         if error is None and not stopped and session_id == self.session_id:
             await self._learn_answer_id(chat_message, session_id, text)
 
@@ -385,12 +470,22 @@ class ChatTurnsMixin:
         chat_message.set_message_id(answer.id)
 
     async def regenerate_last(self, *_args):
-        if self._is_streaming:
+        """ "Опитай отново" under the last answer: write it again.
+
+        Under a message that failed or was stopped the backend is asked first what it
+        has of it (``_failed_turn_is_stored``): the regeneration answers the last stored
+        message, and when this one never arrived that is the one before it, whose good
+        answer would be replaced.
+        """
+        if self._is_streaming or self._checking_turn:
             return
         if not self._last_assistant_msg or not self._last_assistant_row:
             return
         if self._last_assistant_row not in self.chat_list.controls:
             return
+        if self._last_assistant_msg.failed_turn is not None:
+            if not await self._failed_turn_is_stored(self._last_assistant_msg):
+                return
 
         self._is_streaming = True
         self._stop_generation = False
@@ -455,7 +550,7 @@ class ChatTurnsMixin:
                     self._last_assistant_msg = chat_message
                     self._last_assistant_row = chat_message.row
                     chat_message.set_regenerate_visible(True)
-                self._reload_if_waiting()
+            self._reload_if_waiting()
         if (
             error is None
             and not stopped
@@ -463,6 +558,76 @@ class ChatTurnsMixin:
             and session_id == self.session_id
         ):
             await self._learn_answer_id(chat_message, session_id, None)
+
+    async def _failed_turn_is_stored(self, failed) -> bool:
+        """``True`` when the message of a failed turn is stored and has no answer.
+
+        Only then is there something to regenerate. In the other cases what is needed is
+        done here: a message the backend does not have is sent again, an answer that was
+        written after all is drawn. When the backend does not answer the question,
+        everything stays as it is.
+        """
+        turn: FailedTurn = failed.failed_turn
+        session_id = self.session_id
+        self._checking_turn = True
+        failed.set_regenerate_visible(False)
+        failed.show_activity_indicator(ACTIVITY_CHECKING_TEXT)
+        try:
+            page = await self.api_client.get_messages(session_id, limit=CHECK_PAGE_SIZE)
+        except Exception as ex:
+            logger.error(
+                "Chat %s: could not check whether the message was stored: %s",
+                session_id[:8],
+                ex,
+                exc_info=is_unexpected(ex),
+            )
+            if failed is self._last_assistant_msg and not self._is_streaming:
+                failed.set_regenerate_visible(True)
+                show_snackbar(self.page_ref, describe_error(ex))
+            return False
+        finally:
+            self._checking_turn = False
+            failed.hide_activity_indicator()
+        # Another chat was opened or another message sent while the backend answered.
+        if failed is not self._last_assistant_msg or self._is_streaming:
+            return False
+
+        stored = stored_part(page, turn)
+        logger.info(
+            "Chat %s: the message that failed is sent again; the backend has: %s.",
+            session_id[:8],
+            stored.name.lower(),
+        )
+        if turn.fallback and (self.input_field.value or "").strip() == turn.text:
+            # The failure put it back into the field; from here on it would be sent twice.
+            self._set_input("")
+            safe_update(self, self.input_field)
+        if stored is Stored.QUESTION:
+            return True
+        if stored is Stored.ANSWER:
+            await self.load_history()
+            if failed is self._last_assistant_msg:
+                # The history did not come: the button is still the way to it.
+                failed.set_regenerate_visible(True)
+            return False
+        await self._send_again(failed, turn)
+        return False
+
+    async def _send_again(self, failed, turn: FailedTurn) -> None:
+        """Send a message the backend never got, in the place of the attempt that failed."""
+        for row in (turn.question_row, failed.row):
+            if row in self.chat_list.controls:
+                self.chat_list.controls.remove(row)
+        self._last_assistant_msg = None
+        self._last_assistant_row = None
+        # The mode belongs to the message; the model is what the conversation has now.
+        options = {k: v for k, v in turn.options.items() if k != "use_paid"}
+        await self._send_turn(
+            turn.text,
+            {**options, **self._chat_options()},
+            fallback_user_text=turn.fallback,
+            before=turn.before,
+        )
 
     def _reload_if_waiting(self) -> None:
         """Read the history again if one came while the answer was written (``load_history``)."""

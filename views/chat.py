@@ -60,6 +60,7 @@ from views.ui_utils import (
     Choice,
     choice_dialog,
     close_dialog,
+    confirm_dialog,
     describe_error,
     is_mounted,
     is_unexpected,
@@ -194,6 +195,8 @@ class ChatView(
         # A history that arrived while an answer was being written: drawing it then
         # would take that answer off the screen, so it is read again after the turn.
         self._reload_after_turn = False
+        # "Опитай отново" asks the backend what it has of a message that failed.
+        self._checking_turn = False
         self._older_row: ft.Control | None = None
         self._older_button: ft.TextButton | None = None
         self._loading_older = False
@@ -569,13 +572,49 @@ class ChatView(
             # A new or an emptied chat has no history to wait for (and nothing in it).
             self._tail_id = EMPTY_TAIL
             self._show_empty_state(True)
-        if reload_history and self.page_ref is not None:
-            # The files first, the history last: the history is what the view waits for.
-            self._start_task_watch()
-            self._attachments_task = self.page_ref.run_task(self.load_attachments)
-            self._refresh_book()
-            self._load_task = self.page_ref.run_task(self.load_history)
+        if reload_history:
+            self._load_conversation()
         self._notify_session_changed(session_id)
+
+    def _load_conversation(self, history: bool = True) -> None:
+        """Start reading all that belongs to the open conversation from the backend."""
+        if self.page_ref is None:
+            return
+        # The files first, the history last: the history is what the view waits for.
+        self._start_task_watch()
+        self._attachments_task = self.page_ref.run_task(self.load_attachments)
+        self._refresh_book()
+        if history:
+            self._load_task = self.page_ref.run_task(self.load_history)
+
+    def read_again(self) -> None:
+        """The backend answers again: read what could not be read while it was away.
+
+        The history only when no message is on the screen. One that was not sent stands
+        there alone with its "Опитай отново", and a history drawn over it would take it
+        away.
+        """
+        if self.page_ref is None:
+            return
+        self.page_ref.run_task(self.load_paired_sessions)
+        self._load_conversation(history=not self._messages_on_screen())
+
+    async def _may_leave_answer(self) -> bool:
+        """Whether another chat may be opened now: it stops an answer being written.
+
+        The backend keeps only a whole answer, so half of one is lost for good; the
+        person is asked, instead of finding a question without an answer later.
+        """
+        if not self._is_streaming:
+            return True
+        return await confirm_dialog(
+            self.page_ref,
+            "Лили още пише",
+            "Ако отвориш друг чат сега, отговорът спира и написаното дотук не се "
+            "запазва. Въпросът ти остава в разговора.",
+            confirm_text="Спри и отвори",
+            cancel_text="Остани тук",
+        )
 
     async def on_session_change(self, e):
         """Open the chat the user picked, always with its saved session id.
@@ -594,6 +633,15 @@ class ChatView(
         settings = self.settings
         chats = normalize_chat_sessions(settings)
         session_id = resolve_session_id(chats, selected)
+
+        if session_id != self.session_id and not await self._may_leave_answer():
+            # Nothing was saved yet; the list shows the chat that stays open again.
+            self._apply_session_options(
+                normalize_chat_sessions(settings), self.session_id
+            )
+            return
+        # Read after the question: a chat may have joined the list while it was open.
+        chats = normalize_chat_sessions(settings)
 
         if session_id is None:
             # A chat that was never persisted: the only legitimate new id.
@@ -617,6 +665,8 @@ class ChatView(
         self._activate_session(session_id)
 
     async def on_new_chat_click(self, e):
+        if not await self._may_leave_answer():
+            return
         settings = self.settings
         chats = normalize_chat_sessions(settings)
 
@@ -888,11 +938,7 @@ class ChatView(
             # The Telegram conversations join the dropdown; an open one is watched.
             self.page_ref.run_task(self.load_paired_sessions)
             self._start_paired_poll()
-            # The files first, the history last: the history is what the view waits for.
-            self._start_task_watch()
-            self._attachments_task = self.page_ref.run_task(self.load_attachments)
-            self._refresh_book()
-            self._load_task = self.page_ref.run_task(self.load_history)
+            self._load_conversation()
 
     def will_unmount(self):
         self._cancel_running_tasks()

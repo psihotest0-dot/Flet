@@ -58,7 +58,8 @@ class TabSpec:
     label: str
     # Builds the view on the first visit. ``None`` for the chat, built at once.
     build: Callable[[ft.Page, APIClient], ft.Control] | None
-    # The view's method that re-reads its data when the tab is opened again.
+    # The view's method that re-reads its data: when the tab is opened again, and when
+    # the connection is back while it is the open one.
     reload: str | None = None
 
 
@@ -67,8 +68,8 @@ class TabSpec:
 # stays first: the start and its keyboard shortcuts use index 0.
 TABS = (
     TabSpec("Чат", None),
-    TabSpec("Памет", MemoryView, "load_memories"),
-    TabSpec("Файлове", FilesView),
+    TabSpec("Памет", MemoryView, "refresh"),
+    TabSpec("Файлове", FilesView, "initial_load"),
     TabSpec("Бот", OracleView, "refresh"),
     TabSpec("Файлове на Лили", UserFilesView, "refresh"),
     TabSpec("Дневникът на Лили", DiaryView, "refresh"),
@@ -370,6 +371,7 @@ def main(page: ft.Page):
         if is_healthy and was_offline:
             logger.info("The connection to the backend is back.")
             show_snackbar(page, "Връзката е възстановена.", success=True)
+            read_again()
         elif not is_healthy:
             logger.warning("The backend does not answer.")
 
@@ -555,19 +557,33 @@ def main(page: ft.Page):
             safe_update(page, tab_contents)
         return view
 
+    def reload_tab(index: int) -> None:
+        """Read the data of tab ``index`` again, if it has been opened and has any."""
+        view, reload = views.get(index), TABS[index].reload
+        if view is not None and reload:
+            page.run_task(getattr(view, reload))
+
+    def read_again() -> None:
+        """After a lost connection: the chat, and the tab that is open now.
+
+        What failed to load while the backend was away stays empty otherwise. The other
+        tabs are read when they are opened.
+        """
+        chat_view.read_again()
+        reload_tab(tabs.selected_index or 0)
+
     def on_tab_change(e):
         index = e.control.selected_index or 0
         if not 0 <= index < len(TABS):
             return
         existed = index in views
-        view = ensure_view(index)
-        reload = TABS[index].reload
-        if existed and reload:
+        ensure_view(index)
+        if existed:
             # A new view loads itself when it is mounted. An existing one is
             # re-read on every visit: memories also appear in the background
             # (the consolidation job proposes candidates after a chat) and so
-            # do the bot's decisions.
-            page.run_task(getattr(view, reload))
+            # do the bot's decisions, and a file may come from the chat.
+            reload_tab(index)
         for polled_index, polled_view in views.items():
             if isinstance(polled_view, (ChatView, FilesView, OracleView)):
                 # Poll file statuses, the bot's journal and an open Telegram

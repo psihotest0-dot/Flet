@@ -101,6 +101,8 @@ class ChatMessage(ft.Column):
         self.rating = rating or 0
         self._rating_busy = False
         self._way_busy = False
+        # What was sent, when this answer failed or was stopped (``chat_turns.FailedTurn``).
+        self.failed_turn = None
         # What a "Да" / "Не" button under this answer does: ``on_answer(self, word)``.
         self.on_answer = on_answer
         self.role = role
