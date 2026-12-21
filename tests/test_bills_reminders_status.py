@@ -25,6 +25,7 @@ from api.models import (
 )
 from views import bills as bills_module
 from views import reminders as reminders_module
+from views import theme
 from views import ui_utils as ui_utils_module
 from views.bills import (
     EMPTY_TEXT as BILLS_EMPTY,
@@ -36,6 +37,10 @@ from views.bills import (
     BillsView,
     count_line,
     dates_line,
+    due_note,
+    euro_total,
+    is_overdue,
+    money,
     to_pay,
 )
 from views.bills import (
@@ -274,6 +279,61 @@ def test_the_days_of_a_bill():
     assert dates_line(Bill(id=1)) == ""
 
 
+TODAY = date(2026, 12, 10)
+
+
+@pytest.mark.parametrize(
+    ("due", "words", "color"),
+    [
+        (date(2026, 12, 7), "просрочена с 3 дни", theme.PROBLEM),
+        (date(2026, 12, 9), "просрочена с 1 ден", theme.PROBLEM),
+        (TODAY, "падежът е днес", theme.ATTENTION),
+        (date(2026, 12, 11), "падежът е утре", theme.ATTENTION),
+        (date(2026, 12, 13), "остават 3 дни", theme.ATTENTION),
+    ],
+)
+def test_a_bill_that_is_late_or_nearly_due_says_so(due, words, color):
+    bill = Bill(id=1, unpaid=True, due_date=due)
+
+    assert due_note(bill, TODAY) == (words, color)
+    assert is_overdue(bill, TODAY) is (due < TODAY)
+
+
+@pytest.mark.parametrize(
+    "bill",
+    [
+        Bill(id=1, unpaid=True, due_date=date(2026, 12, 14)),
+        Bill(id=1, unpaid=True),
+        # Paid, or taken from the account: its day may be long past.
+        Bill(id=1, unpaid=False, due_date=date(2026, 11, 1)),
+    ],
+    ids=["there-is-time", "no-due-day", "not-to-pay"],
+)
+def test_the_others_say_nothing(bill):
+    assert due_note(bill, TODAY) is None
+    assert is_overdue(bill, TODAY) is False
+
+
+def test_the_sum_is_made_as_the_backend_makes_it():
+    bills = [
+        Bill(id=1, amount_cents=4718, currency="EUR"),
+        Bill(id=2, amount_cents=100),
+        # 195,58 лв at the fixed rate.
+        Bill(id=3, amount_cents=19558, currency="BGN"),
+        Bill(id=4, amount_cents=999900, currency="USD"),
+    ]
+
+    assert euro_total(bills) == (4718 + 100 + 10000, 1)
+    assert euro_total([]) == (0, 0)
+
+
+def test_a_sum_is_written_as_the_chat_writes_it():
+    assert money(4718) == "47,18 €"
+    assert money(5) == "0,05 €"
+    assert money(123450) == "1 234,50 €"
+    assert money(123456789) == "1 234 567,89 €"
+
+
 def test_the_count_of_the_bills():
     data = Bills(bills=[Bill(**UNPAID_LATER), Bill(**DEBIT)], standing=[STANDING])
     assert count_line(data) == "сметки: 2 · за плащане: 1 · постоянни: 1"
@@ -374,6 +434,61 @@ async def test_the_bills_tab_shows_what_to_pay_first(mock_page):
     assert shown[-1] == TRUNCATED_TEXT
     assert view.count.value == "сметки: 3 · за плащане: 2 · постоянни: 1"
     assert view.progress.visible is False
+
+
+@pytest.fixture
+def on_the_tenth(monkeypatch):
+    monkeypatch.setattr(bills_module, "today", lambda: TODAY)
+
+
+@pytest.mark.asyncio
+async def test_the_tab_says_how_much_is_to_pay_and_how_much_is_late(
+    mock_page, on_the_tenth
+):
+    dollars = {**UNPAID_LATER, "id": 5, "currency": "USD", "amount": "10,00 USD"}
+    view = BillsView(
+        mock_page,
+        bills_api({"bills": [UNPAID_LATER, UNPAID_SOONER, DEBIT, dollars]}),
+    )
+
+    await view.load()
+
+    total = view.list_column.controls[0]
+    assert texts(total) == [
+        "Общо за плащане",
+        "94,36 €",
+        "Просрочени: 1 сметка, 47,18 €",
+        "Без 1 сметка в друга валута.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_only_a_late_bill_is_red(mock_page, on_the_tenth):
+    view = BillsView(
+        mock_page, bills_api({"bills": [UNPAID_LATER, UNPAID_SOONER, DEBIT]})
+    )
+
+    await view.load()
+
+    cards = {
+        texts(c)[0]: c for c in view.list_column.controls if isinstance(c, ft.Container)
+    }
+    late, later = cards["Зъболекар · ток"], cards["Стадтверке · ток"]
+    assert late.border == ft.Border.all(1, theme.PROBLEM)
+    assert "просрочена с 2 дни" in texts(late)
+    amount = late.content.controls[0].controls[1]
+    assert (amount.value, amount.color) == ("47,18 €", theme.PROBLEM)
+    assert later.border is None
+    assert later.content.controls[0].controls[1].color is None
+
+
+@pytest.mark.asyncio
+async def test_with_nothing_to_pay_there_is_no_sum(mock_page):
+    view = BillsView(mock_page, bills_api({"bills": [DEBIT]}))
+
+    await view.load()
+
+    assert "Общо за плащане" not in all_texts(view)
 
 
 @pytest.mark.asyncio

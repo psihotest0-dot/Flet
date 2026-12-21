@@ -3,6 +3,10 @@
 A bill is read from its PDF or picture in the chat (the menu "Сметка"), kept with the
 user's "да" and marked paid with "платих …"; here the bills are read: what is still
 to pay (the nearest due day first), the standing bills and the rest, newest first.
+Over them stands how much is to pay in all, and how much of it is past its due day; such
+a bill is red. The sums are made as the backend makes them for the chat, so that the tab
+and Lili say the same number: in euro, the lev at its fixed rate, another currency left
+out and said so.
 
 A standing bill has a switch for its reminder (Ф2, ``POST /v1/bills/standing/{id}/
 reminder``): what "<име> без напомняне" does in the chat after the yes; the switch is
@@ -37,6 +41,11 @@ EMPTY_TEXT = (
 )
 OLD_BACKEND_TEXT = "Бекендът не дава сметките: по-стар е — рестартирай го с новия код."
 TRUNCATED_TEXT = "Показани са най-новите 200 сметки; за сбор от всички питай в чата."
+TOTAL_LABEL = "Общо за плащане"
+# Bulgaria took the euro at it on 2026-01-01 (``bgnPerEuro`` of the backend).
+BGN_PER_EURO = 1.95583
+# This many days before its due day a bill starts to say how much time is left.
+SOON_DAYS = 3
 SWITCH_LABEL = "Напомняне"
 GONE_TEXT = "Тази постоянна сметка я няма вече."
 
@@ -58,29 +67,132 @@ def dates_line(bill: Bill) -> str:
     return " · ".join(parts)
 
 
+def today() -> date:
+    """The day here, on this computer."""
+    return date.today()
+
+
+def days_label(count: int) -> str:
+    """ "1 ден", "3 дни"."""
+    return "1 ден" if count == 1 else f"{count} дни"
+
+
+def bills_label(count: int) -> str:
+    """ "1 сметка", "3 сметки"."""
+    return "1 сметка" if count == 1 else f"{count} сметки"
+
+
+def is_overdue(bill: Bill, day: date) -> bool:
+    """Whether the bill is still to pay and its due day has passed."""
+    return bill.unpaid and bill.due_date is not None and bill.due_date < day
+
+
+def due_note(bill: Bill, day: date) -> tuple[str, str] | None:
+    """``(words, colour)`` for a bill that is late or nearly due, else ``None``."""
+    if not bill.unpaid or bill.due_date is None:
+        return None
+    left = (bill.due_date - day).days
+    if left < 0:
+        return f"просрочена с {days_label(-left)}", theme.PROBLEM
+    if left == 0:
+        return "падежът е днес", theme.ATTENTION
+    if left == 1:
+        return "падежът е утре", theme.ATTENTION
+    if left <= SOON_DAYS:
+        return f"остават {days_label(left)}", theme.ATTENTION
+    return None
+
+
+def euro_cents(bill: Bill) -> int | None:
+    """The amount in euro cents; ``None`` for a currency with no fixed rate to it."""
+    currency = bill.currency.strip().upper()
+    if currency in ("", "EUR", "€"):
+        return bill.amount_cents
+    if currency == "BGN":
+        return int(bill.amount_cents / BGN_PER_EURO + 0.5)
+    return None
+
+
+def euro_total(bills: list[Bill]) -> tuple[int, int]:
+    """The sum in euro cents, and how many bills it leaves out (another currency)."""
+    cents = [euro_cents(bill) for bill in bills]
+    return sum(c for c in cents if c is not None), cents.count(None)
+
+
+def money(cents: int) -> str:
+    """A sum as the chat says it: "47,18 €", "1 234,50 €"."""
+    whole = f"{cents // 100:,}".replace(",", " ")
+    return f"{whole},{cents % 100:02d} €"
+
+
+def total_card(unpaid: list[Bill], day: date) -> ft.Container:
+    """How much is to pay in all, and how much of it is late."""
+    cents, left_out = euro_total(unpaid)
+    lines: list[ft.Control] = [
+        ft.Row(
+            [
+                ft.Text(TOTAL_LABEL, weight=ft.FontWeight.BOLD, expand=True),
+                ft.Text(
+                    money(cents), size=20, weight=ft.FontWeight.BOLD, selectable=True
+                ),
+            ]
+        )
+    ]
+    late = [bill for bill in unpaid if is_overdue(bill, day)]
+    if late:
+        late_cents, _left_out = euro_total(late)
+        lines.append(
+            ft.Text(
+                f"Просрочени: {bills_label(len(late))}, {money(late_cents)}",
+                color=theme.PROBLEM,
+                selectable=True,
+            )
+        )
+    if left_out:
+        lines.append(muted(f"Без {bills_label(left_out)} в друга валута."))
+    return card(*lines)
+
+
 def how_line(payment_name: str, repeat_name: str = "") -> str:
     """How a bill is paid and how often it comes."""
     return " · ".join(part for part in (payment_name, repeat_name) if part)
 
 
-def heading(issuer: str, kind_name: str, amount: str) -> ft.Row:
+def heading(
+    issuer: str, kind_name: str, amount: str, amount_color: str | None = None
+) -> ft.Row:
     name = " · ".join(part for part in (issuer, kind_name) if part)
     return ft.Row(
         [
             ft.Text(name, weight=ft.FontWeight.BOLD, expand=True, selectable=True),
-            ft.Text(amount, weight=ft.FontWeight.BOLD, selectable=True),
+            ft.Text(
+                amount, weight=ft.FontWeight.BOLD, color=amount_color, selectable=True
+            ),
         ]
     )
 
 
-def bill_card(bill: Bill) -> ft.Container:
-    lines: list[ft.Control] = [heading(bill.issuer, bill.kind_name, bill.amount)]
+def bill_card(bill: Bill, day: date) -> ft.Container:
+    """The card of a bill on the day ``day``; one past its due day has a red frame."""
+    late = is_overdue(bill, day)
+    lines: list[ft.Control] = [
+        heading(
+            bill.issuer, bill.kind_name, bill.amount, theme.PROBLEM if late else None
+        )
+    ]
+    note = due_note(bill, day)
+    if note:
+        words, color = note
+        lines.append(ft.Text(words, size=12, color=color, weight=ft.FontWeight.BOLD))
     for text in (dates_line(bill), how_line(bill.payment_name, bill.repeat_name)):
         if text:
             lines.append(muted(text))
     if bill.summary:
         lines.append(ft.Text(bill.summary, selectable=True))
-    return card(*lines)
+    shown = card(*lines)
+    if late:
+        shown.border = ft.Border.all(1, theme.PROBLEM)
+    return shown
 
 
 def standing_card(
@@ -142,17 +254,19 @@ class BillsView(ReadTab):
         if not data.bills and not data.standing:
             return "", [ft.Text(EMPTY_TEXT, color=theme.MUTED)]
         controls: list[ft.Control] = []
+        day = today()
         unpaid = to_pay(data.bills)
         if unpaid:
+            controls.append(total_card(unpaid, day))
             controls.append(section(f"За плащане ({len(unpaid)})"))
-            controls.extend(bill_card(b) for b in unpaid)
+            controls.extend(bill_card(b, day) for b in unpaid)
         if data.standing:
             controls.append(section(f"Постоянни ({len(data.standing)})"))
             controls.extend(standing_card(s, self.on_switch) for s in data.standing)
         rest = [b for b in data.bills if not b.unpaid]
         if rest:
             controls.append(section(f"Платени и автоматични ({len(rest)})"))
-            controls.extend(bill_card(b) for b in rest)
+            controls.extend(bill_card(b, day) for b in rest)
         if data.truncated:
             controls.append(ft.Text(TRUNCATED_TEXT, color=theme.MUTED))
         return count_line(data), controls
