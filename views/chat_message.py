@@ -122,7 +122,7 @@ class ChatMessage(ft.Column):
             ft.CrossAxisAlignment.END if role == "user" else ft.CrossAxisAlignment.START
         )
 
-        self.text_color = theme.ACCENT if role == "user" else theme.LILI
+        self.text_color = theme.YOU if role == "user" else theme.LILI
         self.sender_name = user_name if role == "user" else "Лили"
         self.bgcolor = theme.YOU_BUBBLE if role == "user" else theme.LILI_BUBBLE
 
@@ -147,7 +147,7 @@ class ChatMessage(ft.Column):
         self.sender_label = ft.Text(
             value=self.sender_name,
             size=12,
-            color=theme.MUTED,
+            color=theme.YOUR_NAME if role == "user" else theme.LILI_NAME,
         )
 
         self.copy_btn = ft.IconButton(

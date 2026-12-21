@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +29,25 @@ MAX_DISPLAY_NAME_CHARS = 40
 THEME_DARK = "dark"
 THEME_LIGHT = "light"
 THEMES = (THEME_DARK, THEME_LIGHT)
-DEFAULT_THEME = THEME_DARK
 
-# The main colour of the window; what each one is called and looks like is in
-# ``views/theme.py`` (``PALETTE``). Blue is what the app always had.
-DEFAULT_COLOR = "blue"
-COLORS = (DEFAULT_COLOR, "cyan", "teal", "green", "purple")
+# The main colours of the window, and what one part of it may have for itself. What each
+# is called and looks like is in ``views/theme.py`` (``SHADES``).
+COLORS = ("blue", "cyan", "teal", "green", "purple")
+PART_COLORS = (*COLORS, "pink", "gold", "plain")
+FOLLOW_MAIN = "main"  # no colour of its own: the main one, whichever that is
+NAMES_MUTED = "muted"  # the names over the messages: grey, or as the text under them
+NAMES_OWN = "own"
+
+# How the window looks: field of ``Settings`` -> (default, everything it may be). The
+# defaults are what the app had before there was a choice.
+LOOK: dict[str, tuple[str, tuple[str, ...]]] = {
+    "theme": (THEME_DARK, THEMES),
+    "color": ("blue", COLORS),
+    "lili_color": ("pink", PART_COLORS),
+    "your_color": (FOLLOW_MAIN, (FOLLOW_MAIN, *PART_COLORS)),
+    "tabs_color": (FOLLOW_MAIN, (FOLLOW_MAIN, *PART_COLORS)),
+    "names_color": (NAMES_MUTED, (NAMES_MUTED, NAMES_OWN)),
+}
 
 # Writes go one at a time. Flet 1.x runs every event handler on the event loop,
 # so two saves cannot overlap there any more; the lock stays for a save from a
@@ -132,10 +145,13 @@ class Settings(BaseModel):
     display_name: str = DEFAULT_DISPLAY_NAME
     # session id -> "cloud" | "home"; see CLOUD_MODES.
     cloud_modes: dict[str, str] = {}
-    # One of THEMES; a file from before the light theme has none.
-    theme: str = DEFAULT_THEME
-    # One of COLORS; a file from before the choice of a colour has none.
-    color: str = DEFAULT_COLOR
+    # The look (see LOOK); a file from before one of these was a choice does not have it.
+    theme: str = LOOK["theme"][0]
+    color: str = LOOK["color"][0]
+    lili_color: str = LOOK["lili_color"][0]
+    your_color: str = LOOK["your_color"][0]
+    tabs_color: str = LOOK["tabs_color"][0]
+    names_color: str = LOOK["names_color"][0]
 
     def snapshot(self) -> Settings:
         """A copy of the settings, for ``restore`` after a change that was not saved."""
@@ -161,15 +177,11 @@ class Settings(BaseModel):
             if isinstance(key, str) and key and mode in CLOUD_MODES
         }
 
-    @field_validator("theme", mode="before")
+    @field_validator(*LOOK, mode="before")
     @classmethod
-    def _validate_theme(cls, value: Any) -> str:
-        return value if value in THEMES else DEFAULT_THEME
-
-    @field_validator("color", mode="before")
-    @classmethod
-    def _validate_color(cls, value: Any) -> str:
-        return value if value in COLORS else DEFAULT_COLOR
+    def _validate_look(cls, value: Any, info: ValidationInfo) -> str:
+        default, choices = LOOK[info.field_name or ""]
+        return value if value in choices else default
 
     @field_validator("base_url", mode="before")
     @classmethod

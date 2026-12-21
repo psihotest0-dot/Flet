@@ -249,17 +249,40 @@ def test_an_unknown_theme_falls_back_to_the_dark_one(raw):
     assert Settings(theme=raw).theme == "dark"
 
 
-def test_the_colour_is_blue_unless_the_user_chose_another(mock_settings_file):
-    assert Settings().color == "blue"
-    assert load_settings().color == "blue"
+DEFAULT_COLORS = {
+    "color": "blue",
+    "lili_color": "pink",
+    "your_color": "main",
+    "tabs_color": "main",
+    "names_color": "muted",
+}
 
-    save_settings(Settings(color="teal"))
 
-    assert load_settings().color == "teal"
+def test_the_colours_are_the_usual_ones_unless_the_user_chose_others(
+    mock_settings_file,
+):
+    assert load_settings().model_dump(include=set(DEFAULT_COLORS)) == DEFAULT_COLORS
+    chosen = {
+        "color": "teal",
+        "lili_color": "gold",
+        "your_color": "plain",
+        "tabs_color": "pink",
+        "names_color": "own",
+    }
+
+    save_settings(Settings(**chosen))
+
+    assert load_settings().model_dump(include=set(DEFAULT_COLORS)) == chosen
 
 
+@pytest.mark.parametrize("field", DEFAULT_COLORS)
 @pytest.mark.parametrize("raw", ["", "Teal", "#ff0000", None, True, 3, [], {"a": 1}])
-def test_an_unknown_colour_falls_back_to_blue(raw):
+def test_an_unknown_colour_falls_back_to_the_usual_one(field, raw):
+    assert getattr(Settings(**{field: raw}), field) == DEFAULT_COLORS[field]
+
+
+@pytest.mark.parametrize("raw", ["pink", "gold", "plain", "main"])
+def test_the_main_colour_is_only_one_that_means_nothing_else(raw):
     assert Settings(color=raw).color == "blue"
 
 

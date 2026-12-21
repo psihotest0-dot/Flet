@@ -17,7 +17,14 @@ from unittest.mock import MagicMock
 import flet as ft
 import pytest
 
-from state.settings import COLORS, DEFAULT_COLOR, THEME_DARK, THEME_LIGHT, THEMES
+from state.settings import (
+    COLORS,
+    PART_COLORS,
+    THEME_DARK,
+    THEME_LIGHT,
+    THEMES,
+    Settings,
+)
 from views import theme
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,41 +68,123 @@ def test_every_name_of_the_theme_module_is_a_role_or_a_toast_shade():
         assert name in shades or value.name in ROLES, (name, value)
 
 
-def test_every_colour_of_the_settings_has_a_name_and_a_seed_of_its_own():
-    assert tuple(theme.PALETTE) == COLORS
-    labels, seeds = zip(*theme.PALETTE.values(), strict=True)
-    assert len(set(labels)) == len(set(seeds)) == len(COLORS)
+# ---------------------------------------------------------------- the colours
+# What the client draws behind a text, dark and light, read from the screen on
+# 2026-12-22: the window and Lili's bubble. They do not depend on the main colour.
+WINDOW = ("#121212", "#FFFFFF")
+LILI_BUBBLE = ("#292929", "#EDEDED")
+# The least WCAG asks of a text of a normal size.
+READABLE = 4.5
+
+
+def contrast(one: str, other: str) -> float:
+    def light(colour: str) -> float:
+        parts = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (
+            v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts
+        )
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    low, high = sorted((light(one), light(other)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def schemes(**look) -> list[ft.ColorScheme]:
+    """What a look puts into the scheme of the dark theme and of the light one."""
+    settings = Settings(**look)
+    return [
+        make(settings).color_scheme for make in (theme.dark_theme, theme.light_theme)
+    ]
+
+
+def test_every_colour_of_the_settings_has_a_name_and_shades_of_its_own():
+    assert tuple(theme.SEEDS) == COLORS
+    assert tuple(theme.SHADES) == PART_COLORS
+    shades = theme.SHADES.values()
+    assert len({s.label for s in shades}) == len({s.text for s in shades})
+    assert len({s.text for s in shades}) == len(PART_COLORS)
+    # A main colour is also what "the main one" means for the user's bubble.
+    assert all(theme.SHADES[color].bubble for color in COLORS)
+
+
+@pytest.mark.parametrize("color", PART_COLORS)
+def test_a_text_in_any_colour_reads_well_wherever_it_may_go(color):
+    for main in COLORS:
+        both = schemes(color=main, lili_color=color, your_color=color, tabs_color=color)
+        for i, scheme in enumerate(both):
+            assert contrast(scheme.secondary, LILI_BUBBLE[i]) >= READABLE
+            assert contrast(scheme.primary_fixed, scheme.primary_fixed_dim) >= READABLE
+            assert contrast(scheme.tertiary_fixed, WINDOW[i]) >= READABLE
+
+
+@pytest.mark.parametrize("names", ["muted", "own"])
+@pytest.mark.parametrize("color", PART_COLORS)
+def test_a_name_reads_well_on_the_window(color, names):
+    both = schemes(lili_color=color, your_color=color, names_color=names)
+    for i, scheme in enumerate(both):
+        assert contrast(scheme.secondary_fixed, WINDOW[i]) >= READABLE
+        assert contrast(scheme.secondary_fixed_dim, WINDOW[i]) >= READABLE
+
+
+def test_the_app_looks_as_it_did_until_something_is_chosen():
+    dark, light = schemes()
+
+    assert (dark.secondary, light.secondary) == ("#F48FB1", "#AD1457")  # pink
+    assert (dark.primary_fixed, light.primary_fixed) == ("#A0CAFD", "#36618E")  # blue
+    assert dark.tertiary_fixed == dark.primary_fixed
+    # Both names are grey.
+    assert dark.secondary_fixed == dark.secondary_fixed_dim == "#ABABAB"
+    assert light.secondary_fixed == light.secondary_fixed_dim == "#5E5E5E"
+
+
+def test_what_has_no_colour_of_its_own_follows_the_main_one():
+    dark, light = schemes(color="teal")
+    teal = theme.SHADES["teal"]
+
+    assert (dark.primary_fixed, light.primary_fixed) == teal.text
+    assert (dark.primary_fixed_dim, light.primary_fixed_dim) == teal.bubble
+    assert (dark.tertiary_fixed, light.tertiary_fixed) == teal.text
+
+
+def test_each_part_takes_its_own_colour_and_leaves_the_others():
+    dark, _light = schemes(your_color="gold", lili_color="green", tabs_color="pink")
+    shades = theme.SHADES
+
+    assert dark.primary_fixed == shades["gold"].text[0]
+    assert dark.primary_fixed_dim == shades["gold"].bubble[0]
+    assert dark.secondary == shades["green"].text[0]
+    assert dark.tertiary_fixed == shades["pink"].text[0]
+
+
+def test_a_plain_text_of_the_user_keeps_the_bubble_of_the_main_colour():
+    dark, light = schemes(color="green", your_color="plain")
+
+    bubbles = (dark.primary_fixed_dim, light.primary_fixed_dim)
+    assert bubbles == theme.SHADES["green"].bubble
+
+
+def test_names_of_their_own_colour_are_as_the_text_under_them():
+    for scheme in schemes(lili_color="gold", your_color="teal", names_color="own"):
+        assert scheme.secondary_fixed == scheme.secondary
+        assert scheme.secondary_fixed_dim == scheme.primary_fixed
 
 
 @pytest.mark.parametrize("make", [theme.dark_theme, theme.light_theme])
 @pytest.mark.parametrize("color", COLORS)
-def test_both_themes_grow_from_the_seed_of_the_chosen_colour(make, color):
-    chosen, plain = make(color), make()
+def test_the_scheme_grows_from_the_main_colour_and_keeps_the_attention_one(make, color):
+    look = Settings(color=color, lili_color="gold", your_color="pink")
 
-    assert chosen.color_scheme_seed == theme.PALETTE[color][1]
-    # Lili and the attention colour mean something: no choice moves them.
-    assert chosen.color_scheme == plain.color_scheme
-
-
-def test_without_a_known_colour_the_theme_is_blue():
-    assert DEFAULT_COLOR == "blue"
-    assert theme.dark_theme() == theme.dark_theme("blue") == theme.dark_theme("magenta")
+    assert make(look).color_scheme_seed == theme.SEEDS[color]
+    assert make(look).color_scheme.tertiary == make().color_scheme.tertiary
 
 
-@pytest.mark.parametrize(
-    ("name", "mode"),
-    [(THEME_DARK, ft.ThemeMode.DARK), (THEME_LIGHT, ft.ThemeMode.LIGHT)],
-)
-def test_a_swatch_shows_the_accent_of_its_own_colour(name, mode):
-    swatch = theme.swatch("teal", name)
+def test_a_shade_is_the_one_of_the_theme_that_is_on():
+    dark = Settings(color="teal")
+    light = Settings(color="teal", theme="light")
 
-    assert swatch.theme == theme.light_theme("teal")
-    assert swatch.dark_theme == theme.dark_theme("teal")
-    # Seen in the real window: without a mode of its own, or with the background on
-    # the container that has the themes, every swatch is in the colour of the window.
-    assert swatch.theme_mode == mode
-    assert swatch.bgcolor is None
-    assert swatch.content.bgcolor == theme.ACCENT
+    assert theme.shade("gold", dark) == theme.SHADES["gold"].text[0]
+    assert theme.shade("gold", light) == theme.SHADES["gold"].text[1]
+    assert theme.shade("main", light) == theme.SHADES["teal"].text[1]
 
 
 def test_lili_and_the_attention_colour_are_paler_in_the_dark_theme():
@@ -104,7 +193,6 @@ def test_lili_and_the_attention_colour_are_paler_in_the_dark_theme():
     assert dark.secondary != light.secondary
     assert dark.tertiary != light.tertiary
     # Pale on a dark surface, saturated on a light one.
-    assert (dark.secondary, light.secondary) == (ft.Colors.PINK_200, ft.Colors.PINK_800)
     assert (dark.tertiary, light.tertiary) == (
         ft.Colors.ORANGE_300,
         ft.Colors.ORANGE_900,
@@ -117,36 +205,22 @@ def test_lili_and_the_attention_colour_are_paler_in_the_dark_theme():
 )
 def test_apply_theme_puts_both_themes_and_the_mode_on_the_page(name, mode):
     page = SimpleNamespace()
+    look = Settings(theme=name, color="green", lili_color="gold")
 
-    theme.apply_theme(page, name)
+    theme.apply_theme(page, look)
 
     assert page.theme_mode == mode
-    assert page.theme == theme.light_theme()
-    assert page.dark_theme == theme.dark_theme()
-
-
-def test_apply_theme_takes_the_colour_for_both_themes():
-    page = SimpleNamespace()
-
-    theme.apply_theme(page, THEME_LIGHT, "green")
-
-    assert page.theme == theme.light_theme("green")
-    assert page.dark_theme == theme.dark_theme("green")
-
-
-def test_an_unknown_name_gives_the_dark_theme():
-    page = SimpleNamespace()
-
-    theme.apply_theme(page, "blue")
-
-    assert page.theme_mode == ft.ThemeMode.DARK
+    # Both, whichever is on: each in its own shades.
+    assert page.theme == theme.light_theme(look)
+    assert page.dark_theme == theme.dark_theme(look)
+    assert page.theme != page.dark_theme
 
 
 def test_every_theme_of_the_settings_is_one_apply_theme_knows():
     page = SimpleNamespace()
     modes = set()
     for name in THEMES:
-        theme.apply_theme(page, name)
+        theme.apply_theme(page, Settings(theme=name))
         modes.add(page.theme_mode)
 
     assert modes == {ft.ThemeMode.DARK, ft.ThemeMode.LIGHT}
