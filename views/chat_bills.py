@@ -7,7 +7,7 @@ history is loaded again to show them; the user's "да" in the chat keeps the bi
 answer is being written the history waits for the end of that turn (``load_history``).
 
 ``ChatBillsMixin`` is a part of ``ChatView``: it uses ``file_picker``, ``api_client``,
-``session_id``, ``page_ref`` and ``load_history``.
+``session_id``, ``page_ref``, ``settings``, ``_reading`` and ``load_history``.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import flet as ft
 
 from api.errors import APIError, FileTooLargeError
 from api.limits import MAX_BILL_BYTES
+from state.chat_sessions import normalize_chat_sessions
 from views.ui_utils import (
     describe_error,
     error_for_log,
@@ -75,9 +76,9 @@ class ChatBillsMixin:
     async def send_bill(self, path: Path, name: str) -> None:
         """Send one bill and show the answer in the conversation."""
         session_id = self.session_id
-        show_notice(self.page_ref, f"Чета сметката „{name}“…")
         try:
-            await self.api_client.upload_bill(session_id, path, name)
+            with self._reading(session_id, f"Чета сметката „{name}“…"):
+                await self.api_client.upload_bill(session_id, path, name)
         except Exception as ex:
             # The name of a bill is the user's own text, and so is its path: the log
             # keeps its kind and the kind of the error.
@@ -93,3 +94,17 @@ class ChatBillsMixin:
             return
         if session_id == self.session_id:
             await self.load_history()
+            return
+        # Another chat was opened meanwhile, where nothing shows that it is read.
+        chat = next(
+            (
+                c.name
+                for c in normalize_chat_sessions(self.settings)
+                if c.id == session_id
+            ),
+            None,
+        )
+        if chat is not None:
+            show_notice(
+                self.page_ref, f"Сметката „{name}“ е прочетена: виж в чата „{chat}“."
+            )

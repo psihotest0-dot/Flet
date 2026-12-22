@@ -229,6 +229,8 @@ class FilesView(PollingTab, ft.Container):
             width=16, height=16, stroke_width=2, visible=False
         )
 
+        self.upload_text = ft.Text("", size=12, color=theme.MUTED, visible=False)
+
         self.refresh_btn = ft.Button(
             "Обнови",
             icon=ft.Icons.REFRESH,
@@ -282,7 +284,12 @@ class FilesView(PollingTab, ft.Container):
         self.content = ft.Column(
             controls=[
                 ft.Row(
-                    [self.upload_btn, self.upload_progress, self.refresh_btn],
+                    [
+                        self.upload_btn,
+                        self.upload_progress,
+                        self.upload_text,
+                        self.refresh_btn,
+                    ],
                     alignment=ft.MainAxisAlignment.CENTER,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -473,7 +480,14 @@ class FilesView(PollingTab, ft.Container):
             return
 
         self.upload_btn.disabled = True
-        self.upload_progress.visible = True
+        self.upload_progress.visible = self.upload_text.visible = True
+        done = 0
+
+        def show_done() -> None:
+            self.upload_text.value = f"Качени {done} от {len(files)}"
+            safe_update(self, self.upload_text)
+
+        show_done()
         safe_update(self, self.upload_btn, self.upload_progress)
 
         sem = asyncio.Semaphore(3)
@@ -481,6 +495,7 @@ class FilesView(PollingTab, ft.Container):
         duplicates: list[str] = []
 
         async def upload_single_file(f):
+            nonlocal done
             async with sem:
                 try:
                     if not f.path:
@@ -518,13 +533,16 @@ class FilesView(PollingTab, ft.Container):
                         exc_info=is_unexpected(ex),
                     )
                     errors.append(f"{f.name}: {error_detail(ex)}")
+                finally:
+                    done += 1
+                    show_done()
 
         try:
             await asyncio.gather(*(upload_single_file(f) for f in files))
         finally:
             self.upload_btn.disabled = False
-            self.upload_progress.visible = False
-            safe_update(self, self.upload_btn, self.upload_progress)
+            self.upload_progress.visible = self.upload_text.visible = False
+            safe_update(self, self.upload_btn, self.upload_progress, self.upload_text)
 
         # A single snackbar for the batch instead of one per file; a snackbar
         # replaces the previous one, so errors and duplicates share it.

@@ -53,6 +53,7 @@ from views.chat_paired import (
     OLDER_HINT,
     ChatPairedMixin,
 )
+from views.chat_reading import ChatReadingMixin
 from views.chat_scroll import SCROLL_EVENT_INTERVAL, ChatScrollMixin
 from views.chat_task import ChatTaskMixin
 from views.chat_turns import ChatTurnsMixin
@@ -135,6 +136,7 @@ class ChatView(
     ChatTaskMixin,
     ChatExportMixin,
     ChatPairedMixin,
+    ChatReadingMixin,
     ChatScrollMixin,
     ChatTurnsMixin,
     ft.Container,
@@ -391,6 +393,8 @@ class ChatView(
         # The task the server walks in the open conversation (views.chat_task).
         self._task_watch: asyncio.Future | None = None
         self.task_bar = self._build_task_bar()
+        # The documents and bills the backend is reading (views.chat_reading).
+        self.reading_bar = self._build_reading_bar()
         # Which model the conversation is sent to; see CLOUD_MODE_VIEW.
         self.cloud_btn = ft.TextButton(on_click=self.on_cloud_click)
         self._show_cloud_mode()
@@ -441,6 +445,7 @@ class ChatView(
                 self.attachments_row,
                 self.book_row,
                 self.task_bar,
+                self.reading_bar,
                 self.mode_chip,
                 input_row,
             ],
@@ -474,6 +479,8 @@ class ChatView(
             self._stop_task_watch()
         if getattr(self, "book_row", None) is not None:
             self._forget_book()
+        if getattr(self, "reading_bar", None) is not None:
+            self._show_readings()
         self._render_attachments()
         safe_update(self)
 
@@ -1087,6 +1094,7 @@ class ChatView(
         self._cancel_running_tasks()
         self._stop_paired_poll()
         self._stop_task_watch()
+        self._stop_reading_tick()
 
     # ---------------------------------------------------- the message field, history
     def _set_input(self, text: str) -> None:

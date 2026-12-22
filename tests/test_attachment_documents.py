@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import flet as ft
@@ -131,10 +132,14 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
         picked(tmp_path, "доклад.pdf", b"%PDF-1.4 \x00 binary"),
         picked(tmp_path, "main.go", b"package main\n"),
     ]
-    with (
-        patch("views.chat_attachments.show_snackbar") as snackbar,
-        patch("views.chat_attachments.show_notice") as notice,
-    ):
+    shown = []
+
+    async def upload(*_args):
+        shown.append((view.reading_bar.visible, view.reading_text.value))
+        return SimpleNamespace(id="d1")
+
+    mock_api_client.upload_attachment_document = AsyncMock(side_effect=upload)
+    with patch("views.chat_attachments.show_snackbar") as snackbar:
         await view.attach_files(files)
 
     sent = mock_api_client.upload_attachment_document.await_args
@@ -144,8 +149,9 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
         "main.go"
     ]
     reports = [c.args[1] for c in snackbar.call_args_list]
-    # Work that goes on, not an error: it used to come in red.
-    assert notice.call_args.args[1] == "Чета текста на „доклад.pdf“…"
+    # Said for as long as it is read, over the input, and gone after it.
+    assert shown == [(True, "Чета текста на „доклад.pdf“ (1 от 2)…")]
+    assert view.reading_bar.visible is False
     assert any("доклад.pdf" in r and "main.go" in r for r in reports)
 
 
