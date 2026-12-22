@@ -4,15 +4,20 @@ The backend runs its checks at once, each for 4 s at most: the database, the loc
 model, the embedder, the background jobs, Telegram, the trading bot (Ф8: when it last
 called and the Oracle's newest answer), DeepSeek and the newest automatic backup. Each
 line is ✅ works, ❌ a problem or ⏸ turned off, with a detail in words.
-The tab reads them when it is opened and on "Обнови"; it does not poll.
+The tab reads them when it is opened and on "Обнови"; it does not poll. Under the list
+stands the card that starts and stops Grafana (``views/grafana.py``).
 """
 
 from __future__ import annotations
 
+import asyncio
+
 import flet as ft
 
+from api.client import APIClient
 from api.models import STATUS_OFF, STATUS_OK, StatusCheck, SystemStatus
 from views import theme
+from views.grafana import GrafanaCard
 from views.read_tab import ReadTab, card
 from views.timeline import full_label
 
@@ -89,12 +94,21 @@ def check_card(check: StatusCheck) -> ft.Container:
 
 
 class SystemStatusView(ReadTab):
-    """The tab with the state of the system; read only."""
+    """The tab with the state of the system, and the button of Grafana."""
 
     TITLE = TITLE
     ABOUT = ABOUT_TEXT
     WHAT = "на състоянието"
     OLD_BACKEND_TEXT = OLD_BACKEND_TEXT
+
+    def __init__(self, page: ft.Page, api_client: APIClient):
+        super().__init__(page, api_client)
+        self.grafana = GrafanaCard()
+        self.content.controls.append(self.grafana)
+
+    async def load(self, *_args):
+        """The checks of the backend and, on its own, whether Grafana runs."""
+        await asyncio.gather(super().load(), self.grafana.refresh())
 
     async def fetch(self) -> SystemStatus:
         return await self.api_client.system_status()

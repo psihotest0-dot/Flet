@@ -40,6 +40,16 @@ def isolated_settings(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_look_at_the_port_of_grafana(monkeypatch):
+    """The tab "Състояние" asks a port of this computer; in the tests nobody answers."""
+
+    async def nobody() -> bool:
+        return False
+
+    monkeypatch.setattr("views.grafana.is_running", nobody)
+
+
+@pytest.fixture(autouse=True)
 def no_unknown_flet_properties(monkeypatch):
     """Fail on ``control.some_name = value`` when Flet's control has no such property.
 
