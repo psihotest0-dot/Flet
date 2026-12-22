@@ -112,6 +112,14 @@ def test_details_line_leaves_out_a_page_that_is_not_known():
     assert "стр." not in source_details({**memory, "page_number": None})
 
 
+def test_details_line_names_the_chapter_of_a_passage_before_its_page():
+    src = {"source_type": "text", "chapter": "Писмо XII.\n Сенека", "page_number": 48}
+
+    assert source_details(src) == "• Текст • Писмо XII. Сенека • стр. 48"
+    assert source_details({**src, "chapter": None}) == "• Текст • стр. 48"
+    assert source_details({**src, "chapter": " "}) == "• Текст • стр. 48"
+
+
 def test_details_line_still_understands_the_old_type_key():
     assert source_details({"type": "OCR", "score": "82"}) == "• OCR • Сходство: 82.0%"
 

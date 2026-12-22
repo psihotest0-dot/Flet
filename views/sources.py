@@ -89,8 +89,11 @@ def format_source_score(score, score_type=None) -> str:
 
 
 def source_details(src: dict) -> str:
-    """The grey line under a source's title: type, page (if known) and score."""
+    """The grey line under a source's title: type, chapter and page (if known) and score."""
     parts = [source_type_label(src.get("source_type") or src.get("type"))]
+    chapter = " ".join(str(src.get("chapter") or "").split())
+    if chapter:
+        parts.append(chapter)
     page_number = src.get("page_number")
     if page_number not in (None, ""):
         parts.append(f"стр. {page_number}")
