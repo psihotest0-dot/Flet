@@ -51,6 +51,12 @@ LOOK: dict[str, tuple[str, tuple[str, ...]]] = {
     "names_color": (NAMES_MUTED, (NAMES_MUTED, NAMES_OWN)),
 }
 
+# The window: how big it starts, and the least it may be.
+WINDOW_SIZE = (1100, 800)
+MIN_WINDOW_SIZE = (720, 520)
+# No screen is wider; a number over it is a mistake in the file.
+MAX_WINDOW_SIDE = 20_000
+
 # Writes go one at a time. Flet 1.x runs every event handler on the event loop,
 # so two saves cannot overlap there any more; the lock stays for a save from a
 # thread (``asyncio.to_thread``, a test), where an interleaved write would cost
@@ -155,6 +161,10 @@ class Settings(BaseModel):
     your_color: str = LOOK["your_color"][0]
     tabs_color: str = LOOK["tabs_color"][0]
     names_color: str = LOOK["names_color"][0]
+    # The window as it was left: its size when it is not maximised, and whether it was.
+    window_width: int = WINDOW_SIZE[0]
+    window_height: int = WINDOW_SIZE[1]
+    window_maximized: bool = False
 
     def snapshot(self) -> Settings:
         """A copy of the settings, for ``restore`` after a change that was not saved."""
@@ -185,6 +195,21 @@ class Settings(BaseModel):
     def _validate_look(cls, value: Any, info: ValidationInfo) -> str:
         default, choices = LOOK[info.field_name or ""]
         return value if value in choices else default
+
+    @field_validator("window_width", "window_height", mode="before")
+    @classmethod
+    def _validate_window_side(cls, value: Any, info: ValidationInfo) -> int:
+        side = 0 if info.field_name == "window_width" else 1
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return WINDOW_SIZE[side]
+        if not MIN_WINDOW_SIZE[side] <= value <= MAX_WINDOW_SIDE:
+            return WINDOW_SIZE[side]
+        return round(value)
+
+    @field_validator("window_maximized", mode="before")
+    @classmethod
+    def _validate_window_maximized(cls, value: Any) -> bool:
+        return value is True
 
     @field_validator("base_url", mode="before")
     @classmethod

@@ -443,6 +443,73 @@ async def test_closing_the_window_stops_the_health_poll_and_closes_the_client(
     assert "The window was closed" in caplog.text
 
 
+def test_the_window_starts_as_it_was_left(start_app, mock_page):
+    save_settings(
+        Settings(
+            user_id=USER_ID, window_width=900, window_height=640, window_maximized=True
+        )
+    )
+
+    start_app()
+
+    window = mock_page.window
+    assert (window.width, window.height, window.maximized) == (900, 640, True)
+    assert (window.min_width, window.min_height) == (720, 520)
+
+
+@pytest.mark.asyncio
+async def test_the_size_the_user_gives_the_window_is_kept(start_app, mock_page):
+    start_app()
+    window = mock_page.window
+    resized = window_event(ft.WindowEventType.RESIZED)
+
+    def kept():
+        settings = load_settings()
+        return (
+            settings.window_width,
+            settings.window_height,
+            settings.window_maximized,
+        )
+
+    window.minimized, window.maximized = False, False
+    window.width, window.height = 950.6, 700.2
+    await window.on_event(resized)
+    assert kept() == (951, 700, False)
+
+    # The sizes of a maximised and of a minimised window are nobody's choice.
+    window.maximized, window.width, window.height = True, 2574.7, 1454.7
+    await window.on_event(resized)
+    assert kept() == (951, 700, True)
+    window.minimized, window.maximized = True, False
+    window.width, window.height = 158, 26
+    await window.on_event(resized)
+    assert kept() == (951, 700, True)
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_was_not_changed_writes_nothing(start_app, mock_page):
+    start_app()
+    window = mock_page.window
+    window.minimized, window.maximized = False, False
+    window.width, window.height = 1100.0, 800.0
+
+    with patch.object(main_module, "save_settings") as save:
+        await window.on_event(window_event(ft.WindowEventType.RESIZED))
+
+    save.assert_not_called()
+
+
+def test_the_pay_button_of_a_bill_opens_the_chat_with_the_message(start_app):
+    tabs = start_app()
+    select_tab(tabs, "Сметки")
+
+    tab_view(tabs, "Сметки").on_pay("платих сметка № 1 (ЕВН)")
+
+    assert menu_of(tabs).open_label == "Чат"
+    chat = tab_view(tabs, "Чат")
+    assert chat.input_field.value == "платих сметка № 1 (ЕВН)"
+
+
 @pytest.mark.asyncio
 async def test_closing_the_window_after_a_save_closes_the_one_client(
     start_app, settings_dialog_spy, mock_page

@@ -274,21 +274,21 @@ class ChatPairedMixin:
     def _append_new(self, new: list) -> None:
         """Add messages the app did not write itself at the end of the screen.
 
-        A message that failed keeps its "Опитай отново" when only Lili wrote (a
-        reminder): it is still to be sent.
+        What Lili wrote by herself (a reminder) answers nothing: "Опитай отново" stays
+        with the answer before it, or with the message that failed. The backend does the
+        same - a new answer leaves the reminder where it is.
         """
-        failed_stays = self._failed_on_screen() and all(m.role != "user" for m in new)
-        after_answer = self._last_assistant_msg is not None
-        if len(new) > 1:
-            after_answer = new[-2].role == "assistant"
-        if self._last_assistant_msg is not None and not failed_stays:
-            self._last_assistant_msg.set_regenerate_visible(False)
+        on_screen = self._messages_on_screen()
+        asked = any(message.role == "user" for message in new)
+        answers = asked or (bool(on_screen) and on_screen[-1].role == "user")
+        if self._last_assistant_msg is not None:
             # Its question was answered in Telegram, or a new turn began there; after a
             # reminder "да" is said to the reminder.
             self._last_assistant_msg.hide_yes_buttons()
-        last = None
-        for msg in new:
-            last = self.add_message(
+            if answers:
+                self._last_assistant_msg.set_regenerate_visible(False)
+        drawn = [
+            self.add_message(
                 msg.role or "user",
                 msg.content or "",
                 sources=msg.sources,
@@ -299,24 +299,25 @@ class ChatPairedMixin:
                 rating=msg.rating,
                 noted=msg.noted,
             )
+            for msg in new
+        ]
         self._tail_id = new[-1].id
         self._show_empty_state(False)
         safe_update(self)
         # Only when the reader is at the end: scrolling up to re-read is not undone.
         self._follow_stream()
-        if failed_stays:
-            pass
-        elif last is not None and last.role == "assistant":
-            self._last_assistant_msg = last
-            self._last_assistant_row = last.row
-            # Not under a message Lili wrote by herself after her answer: a new answer
-            # takes the place of all there is after the question, a reminder too.
-            last.set_regenerate_visible(not after_answer)
-        else:
-            self._last_assistant_msg = None
-            self._last_assistant_row = None
+        if answers:
+            self._offer_again(drawn, last_answer(new) if asked else 0)
         # "/pin" in Telegram pins the book of this very conversation (views.chat_book).
         self._refresh_book()
+
+    def _offer_again(self, drawn: list, position: int | None) -> None:
+        """Put "Опитай отново" under the message at ``position``; ``None``: under none."""
+        answer = None if position is None else drawn[position]
+        self._last_assistant_msg = answer
+        self._last_assistant_row = answer.row if answer is not None else None
+        if answer is not None:
+            answer.set_regenerate_visible(True)
 
     def _forget_tail(self, sent: str | None = None) -> None:
         """After a turn of the app: what the conversation ends with is not known any more.
@@ -391,6 +392,17 @@ class ChatPairedMixin:
             return True
         self._tail_id = page[-1].id
         return False
+
+
+def last_answer(messages: list) -> int | None:
+    """Where the answer to the last question is: right after it. ``None``: there is none.
+
+    What stands after the answer Lili wrote by herself (a reminder, a report).
+    """
+    for position in range(len(messages) - 1, -1, -1):
+        if messages[position].role == "user":
+            return position + 1 if position + 1 < len(messages) else None
+    return None
 
 
 def after_own_turns(page: list, before: str | None, sent: list) -> list | None:

@@ -8,6 +8,9 @@ a bill is red. The sums are made as the backend makes them for the chat, so that
 and Lili say the same number: in euro, the lev at its fixed rate, another currency left
 out and said so.
 
+"Платих" on a bill still to pay opens the chat with "платих сметка № 2 (…)" ready in the
+field: the sending of it is the yes (``pay_text``).
+
 A standing bill has a switch for its reminder (Ф2, ``POST /v1/bills/standing/{id}/
 reminder``): what "<име> без напомняне" does in the chat after the yes; the switch is
 the yes, and turning it back undoes it.
@@ -25,7 +28,7 @@ from api.errors import APIError
 from api.models import Bill, Bills, StandingBill
 from views import theme
 from views.read_tab import ReadTab, card, muted, section
-from views.ui_utils import error_detail, is_unexpected, show_snackbar
+from views.ui_utils import error_detail, is_unexpected, show_notice, show_snackbar
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,12 @@ BGN_PER_EURO = 1.95583
 SOON_DAYS = 3
 SWITCH_LABEL = "Напомняне"
 GONE_TEXT = "Тази постоянна сметка я няма вече."
+PAY_LABEL = "Платих"
+PAY_TOOLTIP = "Отваря чата с готово съобщение; изпрати го и сметката е отбелязана"
+NOT_UNPAID_TEXT = "Тази сметка вече не чака плащане."
+# The number of a bill the backend reads in a message has up to two digits.
+MAX_PAY_NUMBER = 99
+MAX_PAY_NAME_CHARS = 40
 
 
 def day_label(day: date | None) -> str:
@@ -173,8 +182,30 @@ def heading(
     )
 
 
-def bill_card(bill: Bill, day: date) -> ft.Container:
-    """The card of a bill on the day ``day``; one past its due day has a red frame."""
+def pay_text(bills: list[Bill], bill_id: int) -> str | None:
+    """The message that marks the bill paid in the chat; ``None``: it is not to be paid.
+
+    The backend finds the bill by its number: its place among the unpaid ones, counted
+    from the end of its own list (``Service.Unpaid`` of the backend; ``bills`` is that
+    list, as it was just read). The name in the brackets is for the user.
+    """
+    unpaid = [bill for bill in reversed(bills) if bill.unpaid]
+    for number, bill in enumerate(unpaid, start=1):
+        if bill.id == bill_id:
+            name = (bill.issuer or bill.kind_name)[:MAX_PAY_NAME_CHARS].strip()
+            if number > MAX_PAY_NUMBER:
+                return f"платих {name}"
+            return f"платих сметка № {number}" + (f" ({name})" if name else "")
+    return None
+
+
+def bill_card(
+    bill: Bill, day: date, on_pay: Callable[[Bill], None] | None = None
+) -> ft.Container:
+    """The card of a bill on the day ``day``; one past its due day has a red frame.
+
+    With ``on_pay`` a bill still to pay has the button "Платих", which calls it.
+    """
     late = is_overdue(bill, day)
     lines: list[ft.Control] = [
         heading(
@@ -190,6 +221,20 @@ def bill_card(bill: Bill, day: date) -> ft.Container:
             lines.append(muted(text))
     if bill.summary:
         lines.append(ft.Text(bill.summary, selectable=True))
+    if on_pay is not None and bill.unpaid:
+        lines.append(
+            ft.Row(
+                [
+                    ft.TextButton(
+                        PAY_LABEL,
+                        icon=ft.Icons.CHECK,
+                        tooltip=PAY_TOOLTIP,
+                        on_click=lambda e: on_pay(bill),
+                    )
+                ],
+                alignment=ft.MainAxisAlignment.END,
+            )
+        )
     shown = card(*lines)
     if late:
         shown.border = ft.Border.all(1, theme.PROBLEM)
@@ -248,6 +293,8 @@ class BillsView(ReadTab):
     ABOUT = ABOUT_TEXT
     WHAT = "на сметките"
     OLD_BACKEND_TEXT = OLD_BACKEND_TEXT
+    # Told the message that marks a bill paid (``main`` opens the chat with it).
+    on_pay: Callable[[str], None] | None = None
 
     async def fetch(self) -> Bills:
         return await self.api_client.list_bills()
@@ -261,7 +308,7 @@ class BillsView(ReadTab):
         if unpaid:
             controls.append(total_card(unpaid, day))
             controls.append(section(f"За плащане ({len(unpaid)})"))
-            controls.extend(bill_card(b, day) for b in unpaid)
+            controls.extend(bill_card(b, day, self.on_pay_click) for b in unpaid)
         if data.standing:
             controls.append(section(f"Постоянни ({len(data.standing)})"))
             controls.extend(standing_card(s, self.on_switch) for s in data.standing)
@@ -272,6 +319,36 @@ class BillsView(ReadTab):
         if data.truncated:
             controls.append(ft.Text(TRUNCATED_TEXT, color=theme.MUTED))
         return count_line(data), controls
+
+    def on_pay_click(self, bill: Bill) -> None:
+        """The button "Платих" of a bill."""
+        self.page_ref.run_task(self.pay, bill)
+
+    async def pay(self, bill: Bill) -> None:
+        """Hand over the message that marks ``bill`` paid.
+
+        The list is read again first: the number of the bill is its place in it, and a
+        bill paid meanwhile (from Telegram) moves the others.
+        """
+        try:
+            data = await self.api_client.list_bills()
+        except Exception as ex:
+            logger.error(
+                "Failed to read the bills for bill %s: %s",
+                bill.id,
+                ex,
+                exc_info=is_unexpected(ex),
+            )
+            show_snackbar(
+                self.page_ref, f"Грешка при отбелязването: {error_detail(ex)}"
+            )
+            return
+        text = pay_text(data.bills, bill.id)
+        if text is None:
+            show_notice(self.page_ref, NOT_UNPAID_TEXT)
+            await self.load()
+        elif self.on_pay is not None:
+            self.on_pay(text)
 
     def on_switch(self, standing: StandingBill, on: bool) -> None:
         """The switch of a standing bill was moved: tell the backend."""

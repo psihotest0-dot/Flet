@@ -135,7 +135,8 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
     shown = []
 
     async def upload(*_args):
-        shown.append((view.reading_bar.visible, view.reading_text.value))
+        (line,) = view.reading_rows.controls
+        shown.append((view.reading_bar.visible, line.controls[0].value))
         return SimpleNamespace(id="d1")
 
     mock_api_client.upload_attachment_document = AsyncMock(side_effect=upload)

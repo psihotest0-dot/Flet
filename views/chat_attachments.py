@@ -41,6 +41,7 @@ from views.attachments import (
     paste_file_name,
     read_text_file,
 )
+from views.chat_reading import ReadingCancelled
 from views.ui_utils import (
     confirm_dialog,
     describe_error,
@@ -48,6 +49,7 @@ from views.ui_utils import (
     file_kind,
     is_unexpected,
     safe_update,
+    show_notice,
     show_snackbar,
 )
 
@@ -141,6 +143,7 @@ class ChatAttachmentsMixin:
         session_id = self.session_id
         attached: list[str] = []
         problems: list[str] = []
+        cancelled: list[str] = []
         for number, picked in enumerate(files, start=1):
             if not picked.path:
                 continue
@@ -153,18 +156,23 @@ class ChatAttachmentsMixin:
                     # A PDF, a DOCX…: the backend reads its text (P117).
                     if size > MAX_DOCUMENT_BYTES:
                         raise NotAttachable(picked.name, DOCUMENT_TOO_BIG_TEXT)
-                    with self._reading(
-                        session_id, f"Чета текста на „{picked.name}“{of_all}…"
-                    ):
-                        await self._store_document(
+                    await self._read_file(
+                        session_id,
+                        f"Чета текста на „{picked.name}“{of_all}…",
+                        self._store_document(
                             session_id, Path(picked.path), picked.name
-                        )
+                        ),
+                    )
                 else:
                     if size > MAX_ATTACHMENT_BYTES:
                         raise NotAttachable(picked.name, FILE_TOO_BIG_TEXT)
                     raw = await asyncio.to_thread(Path(picked.path).read_bytes)
                     text = read_text_file(raw, picked.name)
                     await self._store_attachment(session_id, picked.name, text)
+            except ReadingCancelled:
+                # "Откажи" is for all that was chosen, not only for the file of the line.
+                cancelled = [f.name for f in files[number - 1 :]]
+                break
             except NotAttachable as ex:
                 # The screen names the file; the log only says what kind it was.
                 logger.warning("Skipped %s: %s", file_kind(picked.name), ex.reason)
@@ -198,6 +206,11 @@ class ChatAttachmentsMixin:
             )
         if problems:
             show_snackbar(self.page_ref, "Не са прикачени — " + "; ".join(problems))
+        if cancelled:
+            show_notice(
+                self.page_ref,
+                "Четенето е спряно. Не са прикачени: " + ", ".join(cancelled),
+            )
 
     async def _store_attachment(
         self, session_id: str, name: str, text: str

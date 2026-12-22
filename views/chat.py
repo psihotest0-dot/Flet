@@ -54,6 +54,7 @@ from views.chat_paired import (
     HISTORY_REQUEST_LIMIT,
     OLDER_HINT,
     ChatPairedMixin,
+    last_answer,
 )
 from views.chat_reading import ChatReadingMixin
 from views.chat_scroll import SCROLL_EVENT_INTERVAL, ChatScrollMixin
@@ -127,6 +128,11 @@ EMPTY_CHAT_SUGGESTIONS = (
 HISTORY_FAILED_TEXT = "Историята на чата не се зареди."
 HISTORY_RETRY_TEXT = "Опитай отново"
 
+# A ready message has no room in the field.
+FIELD_TAKEN_TEXT = (
+    "В полето има започнато съобщение. Изпрати го или го изтрий и опитай пак."
+)
+
 
 class ChatView(
     ChatArchiveMixin,
@@ -194,6 +200,8 @@ class ChatView(
         # characters in one change is a paste (see on_input_change).
         self._input_text = ""
         self._offering = False
+        # The last ready message another tab put into the field (see offer_message).
+        self._offered_message = ""
         # False once the reader scrolled up; see _on_chat_scroll.
         self._follow_bottom = True
         # True while a _scroll_after_layout task is waiting to scroll.
@@ -528,6 +536,21 @@ class ChatView(
             return
         self.empty_state.visible = show
         safe_update(self, self.empty_state)
+
+    def offer_message(self, text: str) -> bool:
+        """Put a ready message into the field for the user to send ("Платих" of a bill).
+
+        ``False``, and a word about it, when the field holds something begun: that is
+        not written over. A ready text that was not sent gives its place to the next.
+        """
+        typed = (self.input_field.value or "").strip()
+        if typed and typed != self._offered_message:
+            show_notice(self.page_ref, FIELD_TAKEN_TEXT)
+            self._focus_input()
+            return False
+        self._offered_message = text
+        self._use_suggestion(text)
+        return True
 
     def _use_suggestion(self, text: str) -> None:
         """Put an example into the message field for the user to finish or send."""
@@ -1193,9 +1216,8 @@ class ChatView(
                 ft.Text(OLDER_HINT, size=11, color=theme.MUTED)
             )
 
-        last_msg_obj = None
-        for msg in visible:
-            last_msg_obj = self.add_message(
+        drawn = [
+            self.add_message(
                 msg.role or "user",
                 msg.content or "",
                 sources=msg.sources,
@@ -1206,6 +1228,8 @@ class ChatView(
                 rating=msg.rating,
                 noted=msg.noted,
             )
+            for msg in visible
+        ]
 
         self._show_empty_state(not self.chat_list.controls)
         # One update + one scroll for the whole history instead of one per message.
@@ -1213,13 +1237,7 @@ class ChatView(
         safe_update(self)
         self.scroll_to_bottom(settle=True)
 
-        if last_msg_obj and last_msg_obj.role == "assistant":
-            self._last_assistant_msg = last_msg_obj
-            self._last_assistant_row = last_msg_obj.row
-            # Not under a reminder after an answer (see ``_append_new``).
-            last_msg_obj.set_regenerate_visible(
-                len(visible) < 2 or visible[-2].role != "assistant"
-            )
+        self._offer_again(drawn, last_answer(visible))
 
     def _show_history_retry(self) -> None:
         """An empty chat whose history did not come: a line with "Опитай отново".

@@ -589,3 +589,29 @@ def test_a_snapshot_does_not_follow_the_settings_it_was_taken_from():
 
     assert snapshot.cloud_modes == {"s1": "home"}
     assert snapshot is not settings
+
+
+@pytest.mark.parametrize(
+    ("stored", "wanted"),
+    [
+        ({}, (1100, 800, False)),
+        (
+            {"window_width": 900.4, "window_height": 600, "window_maximized": True},
+            (900, 600, True),
+        ),
+        ({"window_width": 100, "window_height": 100}, (1100, 800, False)),
+        ({"window_width": 1e9, "window_height": "голям"}, (1100, 800, False)),
+        ({"window_width": True, "window_maximized": "да"}, (1100, 800, False)),
+        ({"window_width": float("nan"), "window_height": None}, (1100, 800, False)),
+    ],
+    ids=["none", "kept", "too-small", "nonsense", "wrong-kind", "not-a-number"],
+)
+def test_the_size_of_the_window_is_one_a_window_can_have(stored, wanted):
+    settings = Settings(user_id="user-1", **stored)
+
+    assert (
+        settings.window_width,
+        settings.window_height,
+        settings.window_maximized,
+    ) == wanted
+    assert settings.user_id == "user-1"

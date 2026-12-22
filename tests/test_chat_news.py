@@ -11,6 +11,7 @@ import pytest
 from helpers import mounted, real_session
 
 from api.models import Message
+from api.stream import TextChunk
 from state.seen import Seen, load_seen, save_seen
 from state.settings import Settings, save_settings
 from views.chat import ChatView
@@ -103,6 +104,15 @@ async def tick(view: ChatView) -> None:
 
 def texts(view: ChatView) -> list[str]:
     return [message.md.value for message in view._messages_on_screen()]
+
+
+def with_retry(view: ChatView) -> list[str]:
+    """The messages that offer "Опитай отново"."""
+    return [
+        message.md.value
+        for message in view._messages_on_screen()
+        if message.role != "user" and message.regenerate_btn.visible
+    ]
 
 
 def buttons(view: ChatView) -> list[str]:
@@ -218,13 +228,50 @@ async def test_a_reminder_in_the_open_chat_is_drawn_by_itself(view, backend):
     assert buttons(view) == []
     view.on_unread.assert_not_called()
     view.on_message.assert_called_once_with()
-    # "Опитай отново" would put a new answer in the place of the reminder too.
-    assert answer.regenerate_btn.visible is False
-    assert view._last_assistant_msg.regenerate_btn.visible is False
+    # "Опитай отново" is for the answer; the reminder answers nothing.
+    assert view._last_assistant_msg is answer
+    assert with_retry(view) == ["здравей и на теб"]
 
     with mounted(ChatView):
         await view.load_history()
-    assert view._last_assistant_msg.regenerate_btn.visible is False
+    assert with_retry(view) == ["здравей и на теб"], "read again it is the same"
+
+
+@pytest.mark.asyncio
+async def test_after_a_reminder_the_answer_before_it_can_be_written_again(
+    view, backend, mock_api_client
+):
+    async def new_answer(**_kwargs):
+        yield TextChunk("здрасти")
+
+    with mounted(ChatView):
+        await view.load_history()
+    backend.write(CHAT_1, "assistant", "⏰ Плати тока")
+    await tick(view)
+    mock_api_client.regenerate_chat = MagicMock(side_effect=new_answer)
+
+    with mounted(ChatView):
+        await view.regenerate_last()
+
+    # As the backend keeps it: the reminder stays, the new answer is after it.
+    assert texts(view) == ["здравей", "⏰ Плати тока", "здрасти"]
+
+
+@pytest.mark.asyncio
+async def test_the_answer_to_a_question_from_telegram_gets_the_retry(
+    make_view, backend
+):
+    save_seen(Seen(until=START + timedelta(minutes=2)))
+    view = make_view(TG)
+    backend.write(TG, "user", "кога е прегледът")
+    with mounted(ChatView):
+        await view.load_history()
+    assert with_retry(view) == []
+
+    backend.write(TG, "assistant", "в петък")
+    backend.write(TG, "assistant", "⏰ Плати тока")
+    await tick(view)
+    assert with_retry(view) == ["в петък"]
 
 
 @pytest.mark.asyncio

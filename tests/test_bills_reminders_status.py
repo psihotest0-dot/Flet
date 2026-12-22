@@ -32,15 +32,19 @@ from views.bills import (
 )
 from views.bills import (
     GONE_TEXT,
+    NOT_UNPAID_TEXT,
+    PAY_LABEL,
     SWITCH_LABEL,
     TRUNCATED_TEXT,
     BillsView,
+    bill_card,
     count_line,
     dates_line,
     due_note,
     euro_total,
     is_overdue,
     money,
+    pay_text,
     to_pay,
 )
 from views.bills import (
@@ -980,3 +984,111 @@ async def test_flet_accepts_the_three_tabs_and_their_cards():
         assert connection.sent, f"{view_class.__name__}: loading changed nothing"
         assert view.list_column.controls
         assert view.notice.visible is False
+
+
+# ================================================================== "Платих"
+def paid_or_not(id_: int, unpaid: bool = True, issuer: str = "ЕВН", kind: str = ""):
+    return Bill(id=id_, issuer=issuer, kind_name=kind, unpaid=unpaid)
+
+
+def test_the_message_has_the_number_the_backend_counts():
+    # The list of the backend is the newest first, and it counts from its end.
+    listed = [
+        paid_or_not(9, issuer="Вода"),
+        paid_or_not(8, unpaid=False),
+        paid_or_not(7, issuer="", kind="ток"),
+        paid_or_not(6, issuer="", kind=""),
+    ]
+
+    assert pay_text(listed, 6) == "платих сметка № 1"
+    assert pay_text(listed, 7) == "платих сметка № 2 (ток)"
+    assert pay_text(listed, 9) == "платих сметка № 3 (Вода)"
+    assert pay_text(listed, 8) is None, "paid meanwhile"
+    assert pay_text(listed, 5) is None, "gone"
+
+
+def test_a_long_name_and_a_long_list_still_make_a_message_the_backend_reads():
+    listed = [paid_or_not(n, issuer="Дълго име " * 20) for n in range(120, 0, -1)]
+
+    assert len(pay_text(listed, 1)) <= 100
+    assert "№" not in pay_text(listed, 120), "a number has up to two digits there"
+    assert "№ 99 " in pay_text(listed, 99)
+
+
+def pay_buttons(card: ft.Container) -> list[ft.TextButton]:
+    return [
+        button
+        for row in card.content.controls
+        if isinstance(row, ft.Row)
+        for button in row.controls
+        if isinstance(button, ft.TextButton) and button.content == PAY_LABEL
+    ]
+
+
+def test_only_a_bill_still_to_pay_has_the_button():
+    pressed = []
+    day = date(2026, 12, 22)
+
+    (button,) = pay_buttons(bill_card(paid_or_not(1), day, pressed.append))
+    button.on_click(None)
+
+    assert [bill.id for bill in pressed] == [1]
+    assert pay_buttons(bill_card(paid_or_not(1, unpaid=False), day, print)) == []
+    assert pay_buttons(bill_card(paid_or_not(1), day)) == []
+
+
+@pytest.fixture
+def paying(mock_page, mock_api_client):
+    view = BillsView(mock_page, mock_api_client)
+    view.on_pay = MagicMock()
+    view.load = AsyncMock()
+    return view
+
+
+@pytest.mark.asyncio
+async def test_the_number_is_of_the_list_as_it_is_now(paying, mock_api_client):
+    mock_api_client.list_bills = AsyncMock(
+        return_value=Bills(bills=[paid_or_not(2), paid_or_not(1, unpaid=False)])
+    )
+
+    paying.on_pay_click(paid_or_not(2))
+    paying.page_ref.run_task.assert_called_once_with(paying.pay, paid_or_not(2))
+    await paying.pay(paid_or_not(2))
+
+    paying.on_pay.assert_called_once_with("платих сметка № 1 (ЕВН)")
+
+
+@pytest.mark.asyncio
+async def test_a_bill_paid_meanwhile_is_said_and_the_list_is_read_again(
+    paying, mock_api_client, monkeypatch
+):
+    notices = []
+    monkeypatch.setattr(
+        bills_module, "show_notice", lambda _p, text: notices.append(text)
+    )
+    mock_api_client.list_bills = AsyncMock(
+        return_value=Bills(bills=[paid_or_not(2, unpaid=False)])
+    )
+
+    await paying.pay(paid_or_not(2))
+
+    assert notices == [NOT_UNPAID_TEXT]
+    paying.load.assert_awaited_once()
+    paying.on_pay.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_without_the_list_no_number_is_guessed(
+    paying, mock_api_client, monkeypatch, caplog
+):
+    said = []
+    monkeypatch.setattr(
+        bills_module, "show_snackbar", lambda _p, text: said.append(text)
+    )
+    mock_api_client.list_bills = AsyncMock(side_effect=httpx.ConnectError("refused"))
+
+    await paying.pay(paid_or_not(2))
+
+    assert len(said) == 1 and said[0].startswith("Грешка при отбелязването")
+    assert "bill 2" in caplog.text
+    paying.on_pay.assert_not_called()

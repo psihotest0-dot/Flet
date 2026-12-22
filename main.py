@@ -24,6 +24,7 @@ import flet as ft
 from api.client import APIClient
 from state.settings import (
     DEFAULT_DISPLAY_NAME,
+    MIN_WINDOW_SIZE,
     THEME_DARK,
     THEME_LIGHT,
     load_settings,
@@ -226,12 +227,13 @@ def main(page: ft.Page):
     """Build the window for one session; Flet calls it with the page."""
     setup_logging()
     page.title = "AI Agent Client"
-    page.window.width = 1100
-    page.window.height = 800
-    page.window.min_width = 720
-    page.window.min_height = 520
+    page.window.min_width, page.window.min_height = MIN_WINDOW_SIZE
 
     settings = load_settings()
+    # As it was left (see ``keep_window_size``).
+    page.window.width = settings.window_width
+    page.window.height = settings.window_height
+    page.window.maximized = settings.window_maximized
     theme.apply_theme(page, settings)
 
     # The stored user_id is the identity that owns the chat, memory and file
@@ -566,6 +568,26 @@ def main(page: ft.Page):
 
     closing = False
 
+    def keep_window_size() -> None:
+        """Remember how the user left the window, for the next start.
+
+        A maximised window keeps the size it goes back to, and a minimised one has none:
+        Windows gives both sizes nobody chose.
+        """
+        window = page.window
+        if window.minimized:
+            return
+        now = {"window_maximized": bool(window.maximized)}
+        if not window.maximized and window.width and window.height:
+            now["window_width"] = round(window.width)
+            now["window_height"] = round(window.height)
+        if all(getattr(settings, name) == value for name, value in now.items()):
+            return
+        for name, value in now.items():
+            setattr(settings, name, value)
+        # A failure is in the log, and costs the size only.
+        save_settings(settings)
+
     async def on_window_event(e: ft.WindowEvent):
         """Stop what the session runs and let the window go (the X of the window).
 
@@ -573,6 +595,9 @@ def main(page: ft.Page):
         raised it, so nothing was stopped on exit. With ``prevent_close`` the
         window stays until ``destroy()``.
         """
+        if e.type == ft.WindowEventType.RESIZED:
+            # Once, at the end of the pulling; after maximising and back as well.
+            keep_window_size()
         if e.type != ft.WindowEventType.CLOSE:
             return
         await close_window()
@@ -665,6 +690,8 @@ def main(page: ft.Page):
             if isinstance(view, ReadTab):
                 # What the tab has read is what its badge says.
                 view.on_loaded = partial(badge_watch.take, TABS[index].label)
+            if isinstance(view, BillsView):
+                view.on_pay = pay_bill
         return view
 
     def reload_tab(index: int) -> None:
@@ -704,6 +731,11 @@ def main(page: ft.Page):
                 # File statuses and the bot's journal are polled only while their tab is
                 # the visible one; the chat learns whether what comes to it is seen.
                 polled_view.set_active(polled_index == index)
+
+    def pay_bill(text: str) -> None:
+        """ "Платих" of a bill: the chat opens with the message ready to be sent."""
+        open_tab(0)
+        chat_view.offer_message(text)
 
     def fit_menu(e: ft.PageResizeEvent) -> None:
         menu.set_narrow(e.width < NARROW_BELOW)

@@ -10,7 +10,7 @@ from helpers import real_session
 
 from api.models import ArchiveResult, ChatAttachment
 from state.settings import Settings, load_settings, save_settings
-from views.chat import ChatView
+from views.chat import FIELD_TAKEN_TEXT, ChatView
 from views.chat_archive import TO_ARCHIVE
 from views.chat_drafts import DRAFT_ICON
 
@@ -262,3 +262,23 @@ async def test_a_message_that_failed_does_not_write_over_a_new_text(
     assert view.input_field.value == "вече пиша друго"
     failed = view._last_assistant_msg.failed_turn
     assert failed is not None and failed.text == "първото", "it can be sent again"
+
+
+# ================================================ a message another tab made ready
+def test_a_ready_message_waits_in_the_field_to_be_sent(view):
+    assert view.offer_message("платих сметка № 1") is True
+    assert view.input_field.value == "платих сметка № 1"
+
+    # It was not sent: another bill takes its place.
+    assert view.offer_message("платих сметка № 2") is True
+    assert view.input_field.value == "платих сметка № 2"
+
+
+def test_a_ready_message_does_not_write_over_a_draft(view):
+    type_text(view, "започнато")
+
+    with patch("views.chat.show_notice") as notice:
+        assert view.offer_message("платих сметка № 1") is False
+
+    assert view.input_field.value == "започнато"
+    assert notice.call_args.args[1] == FIELD_TAKEN_TEXT
