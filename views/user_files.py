@@ -75,6 +75,7 @@ def library_error_text(ex: APIError) -> str:
 
 
 def file_subtitle(info: UserFileInfo) -> str:
+    """The line under the name of a file: its size and when it was changed."""
     modified = full_label(info.modified) if info.modified else ""
     parts = [size_label(info.size), modified]
     return " · ".join(part for part in parts if part)
@@ -128,11 +129,14 @@ class UserFilesView(ReadTab):
         return usage_label(data), tiles or [ft.Text(NO_FILES_TEXT, color=theme.MUTED)]
 
     def on_missing(self) -> None:
+        """The file tools are off, or the backend is older: say so and show no
+        files."""
         # No such route: the file tools are off (or the backend is older).
         logger.info("The backend does not serve the assistant's files.")
         self._show_disabled()
 
     async def after_load(self, sequence: int) -> None:
+        """The files Lili asks to write, over the list."""
         await self.load_proposals(sequence)
 
     def _show_disabled(self):
@@ -201,6 +205,7 @@ class UserFilesView(ReadTab):
 
     # ---------------------------------------------------------------- open
     async def open_file(self, info: UserFileInfo):
+        """Show the text of a file in a dialog."""
         try:
             current = await self.api_client.get_user_file(info.name)
         except APIError as ex:
@@ -342,6 +347,7 @@ class UserFilesView(ReadTab):
 
     # -------------------------------------------------------------- delete
     async def delete_file(self, info: UserFileInfo):
+        """Delete a file with its previous version, after a yes."""
         confirmed = await confirm_dialog(
             self.page_ref,
             "Изтриване на файл",

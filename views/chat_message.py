@@ -466,6 +466,7 @@ class ChatMessage(ft.Column):
             safe_update(self, self.activity_label)
 
     def hide_activity_indicator(self):
+        """Take the wheel and its text away; only a change is sent."""
         if self.activity_indicator.visible:
             self.activity_indicator.visible = False
             safe_update(self, self.activity_indicator)
@@ -598,6 +599,7 @@ class ChatMessage(ft.Column):
             safe_update(self, self.proposals_column)
 
     async def copy_to_clipboard(self, e):
+        """Copy the text of the message as it was written, and say so."""
         # The text as it was written, images included.
         if await copy_text(self.page_ref, self.text_value):
             open_dialog(
@@ -642,6 +644,7 @@ class ChatMessage(ft.Column):
         return (source_title(source), source_snippet(source))
 
     def add_sources(self, sources: list):
+        """Add the sources the message does not have yet and draw their chips."""
         if not sources:
             return
 
@@ -693,6 +696,8 @@ class ChatMessage(ft.Column):
         self.sources_row.visible = True
 
     def open_sources_panel(self, sources_to_display: list | None = None):
+        """Show the passages of ``sources_to_display`` in a panel (``None``: of all
+        sources)."""
         if not self.page_ref:
             return
 

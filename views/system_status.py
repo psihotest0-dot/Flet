@@ -36,6 +36,7 @@ def state_icon(check: StatusCheck) -> tuple[str, str]:
 
 
 def problems(status: SystemStatus) -> int:
+    """How many checks found something that should work and does not."""
     return sum(1 for c in status.checks if c.state not in (STATUS_OK, STATUS_OFF))
 
 
@@ -52,6 +53,7 @@ def count_line(status: SystemStatus) -> str:
 
 
 def started_line(status: SystemStatus) -> str:
+    """Since when the server runs; empty when it does not say."""
     return (
         f"Сървърът работи от {full_label(status.started_at)}"
         if status.started_at
@@ -60,6 +62,7 @@ def started_line(status: SystemStatus) -> str:
 
 
 def check_card(check: StatusCheck) -> ft.Container:
+    """The card of a check: its icon, its name and what it found."""
     icon, color = state_icon(check)
     return card(
         ft.Row(

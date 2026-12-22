@@ -53,6 +53,7 @@ class MenuEntry:
 
 
 def badge_text(count: int) -> str:
+    """The number of a badge; "99+" for more than fits."""
     return f"{MOST_SHOWN}+" if count > MOST_SHOWN else str(count)
 
 
@@ -186,6 +187,7 @@ class SideMenu(ft.Container):
         self._redraw()
 
     def toggle_advanced(self) -> None:
+        """Fold or unfold "Разширени"."""
         self.advanced_open = not self.advanced_open
         self._redraw()
 

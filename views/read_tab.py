@@ -107,9 +107,11 @@ class ReadTab(ft.Container):
 
     # ------------------------------------------------------------ lifecycle
     def did_mount(self):
+        """The tab is on the page: read its list for the first time."""
         self._load_task = self.page_ref.run_task(self.load)
 
     def will_unmount(self):
+        """The window closes: stop the first load, if it still goes on."""
         if self._load_task is not None:
             self._load_task.cancel()
             self._load_task = None
@@ -119,10 +121,15 @@ class ReadTab(ft.Container):
         await self.load()
 
     async def on_refresh_click(self, e):
+        """The button "Обнови"."""
         await self.load()
 
     # -------------------------------------------------------------- loading
     async def load(self, *_args):
+        """Read the list and show it; only the newest load may write its result.
+
+        A load that failed says why in the notice and leaves the list as it was.
+        """
         self._load_seq += 1
         sequence = self._load_seq
 
@@ -187,4 +194,5 @@ def section(title: str) -> ft.Text:
 
 
 def muted(text: str) -> ft.Text:
+    """A small grey line that can be selected."""
     return ft.Text(text, size=12, color=theme.MUTED, selectable=True)

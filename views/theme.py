@@ -215,10 +215,12 @@ def _theme(look: Settings, name: str) -> ft.Theme:
 
 
 def dark_theme(look: Settings | None = None) -> ft.Theme:
+    """The dark theme in the colours of ``look`` (``None``: the default ones)."""
     return _theme(look or Settings(), THEME_DARK)
 
 
 def light_theme(look: Settings | None = None) -> ft.Theme:
+    """The light theme in the colours of ``look`` (``None``: the default ones)."""
     return _theme(look or Settings(), THEME_LIGHT)
 
 

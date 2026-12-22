@@ -126,6 +126,7 @@ def format_time(value: datetime | None) -> str:
 
 
 def format_latency(milliseconds: int | None) -> str:
+    """How long the model took: "740 ms", "1.1 s"; empty when it is not known."""
     if milliseconds is None:
         return ""
     if milliseconds < 1000:
@@ -479,6 +480,7 @@ class OracleView(PollingTab, ft.Container):
 
     # ----------------------------------------------------------------- events
     async def on_refresh_click(self, e):
+        """The button "Обнови"."""
         # What stands in the field is what the table shows: a filter that was kept
         # after its text was deleted would make "Обнови" look broken.
         if not self._apply_symbol_field():
@@ -486,6 +488,7 @@ class OracleView(PollingTab, ft.Container):
         await self.refresh()
 
     async def on_filter_submit(self, e):
+        """Enter in the field, or the search button: show only that symbol."""
         if not self._apply_symbol_field():
             return
         await self.load()
@@ -518,6 +521,7 @@ class OracleView(PollingTab, ft.Container):
         return True
 
     async def on_more_click(self, e):
+        """The button "Покажи по-стари"."""
         await self.load_more()
 
     # ------------------------------------------------------------------- data
@@ -591,6 +595,8 @@ class OracleView(PollingTab, ft.Container):
         self._show_loaded()
 
     async def poll(self, *_args):
+        """Bring the new decisions every ``POLL_INTERVAL`` seconds while the tab is
+        open."""
         while self._polling:
             await asyncio.sleep(POLL_INTERVAL)
             if not self._polling:
@@ -820,6 +826,7 @@ class OracleView(PollingTab, ft.Container):
         safe_update(self, self.error_text)
 
     def update_table(self) -> None:
+        """Draw a row for each decision; no update is sent."""
         self.data_table.rows = [self._row(decision) for decision in self.decisions]
 
     def _row(self, decision: OracleDecision) -> ft.DataRow:

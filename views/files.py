@@ -329,9 +329,12 @@ class FilesView(PollingTab, ft.Container):
 
     # ------------------------------------------------------------------- data
     async def on_refresh_click(self, e):
+        """The button "Обнови"."""
         await self.initial_load()
 
     async def initial_load(self, *_args):
+        """Read the whole list; also after an upload and when the tab is opened
+        again."""
         # Mounting, "Обнови" and the end of an upload can each start a load; only the
         # newest may write its answer, or an older list could take a new file away.
         self._load_seq += 1
@@ -402,6 +405,10 @@ class FilesView(PollingTab, ft.Container):
             safe_update(self, text)
 
     async def poll_statuses(self, *_args):
+        """Ask every ``POLL_INTERVAL`` seconds about the files that are not ready yet.
+
+        It runs while the tab is the open one; a file that is gone leaves the list.
+        """
         while self._polling:
             await asyncio.sleep(POLL_INTERVAL)
             if not self._polling:
@@ -476,6 +483,10 @@ class FilesView(PollingTab, ft.Container):
         await self.upload_files(files)
 
     async def upload_files(self, files: list[ft.FilePickerFile] | None):
+        """Upload the chosen files, three at a time, and read the list again.
+
+        What was refused or was there already is said together, once, at the end.
+        """
         if not files:
             return
 
@@ -636,6 +647,8 @@ class FilesView(PollingTab, ft.Container):
         safe_update(self, self.list_column, self.count_text, self.empty_hint)
 
     def create_category_change_handler(self, file_id: str | None):
+        """The handler of the category of one file; a refused choice is put back."""
+
         async def handler(e):
             if not file_id:
                 return
@@ -675,6 +688,8 @@ class FilesView(PollingTab, ft.Container):
         return handler
 
     def create_delete_handler(self, file_id: str | None):
+        """The handler of the delete button of one file; it asks first."""
+
         async def handler(e):
             if not file_id:
                 return

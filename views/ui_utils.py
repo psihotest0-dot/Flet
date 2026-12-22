@@ -390,6 +390,7 @@ class PollingTab:
         raise NotImplementedError
 
     def did_mount(self):
+        """The tab is on the page: load it once, and poll if it is the visible one."""
         if self._load_task is None:
             self._load_task = self.page_ref.run_task(self._load_job())
         if self._active:
@@ -406,6 +407,7 @@ class PollingTab:
             self._stop_polling()
 
     def will_unmount(self):
+        """The window closes: stop the poll and the load."""
         self._active = False
         self._stop_polling()
         if self._load_task is not None:

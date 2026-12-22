@@ -77,6 +77,8 @@ def _badge(parts: list[tuple[int, str]], urgent: bool = False) -> Badge | None:
 
 
 def bills_badges(data: Bills, day: date | None = None) -> Badges:
+    """The bills past their due day (they make the badge red) and the nearly due
+    ones."""
     day = day or today()
     late = sum(is_overdue(bill, day) for bill in data.bills)
     noted = sum(due_note(bill, day) is not None for bill in data.bills)
@@ -88,6 +90,7 @@ def bills_badges(data: Bills, day: date | None = None) -> Badges:
 
 
 def reminders_badges(data: list[Reminder], day: date | None = None) -> Badges:
+    """The reminders whose next time is on ``day`` (today)."""
     day = day or today()
     count = sum(
         r.next_at is not None and r.next_at.astimezone().date() == day for r in data
@@ -111,11 +114,13 @@ def waiting_badges(data: tuple[list[Proposal], list[Memory]]) -> Badges:
 
 
 def files_badges(data: list[IngestedFile]) -> Badges:
+    """The files of the library that wait to be read or are being read."""
     count = sum(file.status in ("pending", "processing") for file in data)
     return {FILES: _badge([(count, "обработват се")])}
 
 
 def status_badges(data: SystemStatus) -> Badges:
+    """The parts of the system that do not work."""
     return {STATUS: _badge([(problems(data), "проблеми")], urgent=True)}
 
 

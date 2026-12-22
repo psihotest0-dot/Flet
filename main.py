@@ -1,3 +1,12 @@
+"""The window of the client: the menu, the tabs, the connection and the start of it all.
+
+``main`` builds the window for one session: the settings and the look, the one
+``APIClient`` everything shares, the side menu with a view for each tab (``TABS``; all
+but the chat are built when first opened), the health poll with its indicator and
+banners, the badges, and the clean-up when the window closes. The logging to
+``app.log`` is set up here too.
+"""
+
 import asyncio
 import logging
 import os
@@ -123,6 +132,7 @@ def log_file_is_attached() -> bool:
 
 
 def setup_logging():
+    """Send the log to ``app.log`` and have uncaught exceptions written there too."""
     # ``main`` runs once per window session. A second call used to open ``app.log``
     # again just to throw the new handler away (basicConfig ignores it when the
     # root logger is configured), so the file is attached once.
@@ -213,6 +223,7 @@ async def run_health_checks(probe, on_change, interval: float = HEALTH_CHECK_INT
 
 
 def main(page: ft.Page):
+    """Build the window for one session; Flet calls it with the page."""
     setup_logging()
     page.title = "AI Agent Client"
     page.window.width = 1100

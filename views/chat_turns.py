@@ -320,6 +320,11 @@ class ChatTurnsMixin:
         return error_text
 
     async def send_message_click(self, e):
+        """Send what is in the field, in the mode chosen for it.
+
+        Nothing is sent while an answer is written or when the field is empty; for a
+        text over the limit of the backend a file is offered instead.
+        """
         if self._is_streaming:
             # A response is already being streamed - ignore double submits.
             return
@@ -661,6 +666,7 @@ class ChatTurnsMixin:
         safe_update(self)
 
     async def stop_generation_click(self, e):
+        """ "Спри": stop reading the answer that is being written."""
         logger.info("Chat %s: generation stopped by the user.", self.session_id[:8])
         self._stop_generation = True
         self._cancel_stream()

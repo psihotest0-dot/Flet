@@ -223,6 +223,7 @@ class DiaryView(ReadTab):
         await self.load()
 
     async def reset_relation(self):
+        """Start the relationship again, after a yes; the tab is then read anew."""
         confirmed = await confirm_dialog(
             self.page_ref, RESET_LABEL, RESET_QUESTION, confirm_text="Нулирай"
         )
@@ -278,6 +279,7 @@ class DiaryView(ReadTab):
 
     # ------------------------------------------------------------- delete
     async def delete_entry(self, entry: DiaryEntry):
+        """Delete an entry for good, after a yes."""
         confirmed = await confirm_dialog(
             self.page_ref,
             "Изтриване на запис",

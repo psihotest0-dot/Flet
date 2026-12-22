@@ -43,6 +43,7 @@ def stop_script_path(environ: dict[str, str] | None = None) -> Path:
 
 
 def no_script_text(path: Path) -> str:
+    """What is said when ``stop-lili.ps1`` is not at ``path``."""
     return f"Не намирам {path}: нищо не е изключено. ({STOP_SCRIPT_ENV} посочва друго място.)"
 
 

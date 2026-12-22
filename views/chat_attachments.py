@@ -97,6 +97,7 @@ class ChatAttachmentsMixin:
         safe_update(self, self.attachments_row)
 
     async def on_attachment_delete(self, e) -> None:
+        """The cross of a chip: take the file away and read the list again."""
         attachment_id = e.control.data
         try:
             await self.api_client.delete_attachment(attachment_id)

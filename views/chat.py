@@ -712,6 +712,8 @@ class ChatView(
         )
 
     async def on_new_chat_click(self, e):
+        """Start a new chat and open it; an open one that is still unused is kept
+        instead."""
         if not await self._may_leave_answer():
             return
         if self._is_unused():
@@ -1027,6 +1029,7 @@ class ChatView(
         )
 
     def toggle_emoji_picker(self, e=None):
+        """Show the emoji, or hide them."""
         self._show_emoji_picker(not self.emoji_picker.visible)
 
     def _show_emoji_picker(self, show: bool) -> None:
@@ -1084,6 +1087,8 @@ class ChatView(
             self.return_to_end()
 
     def did_mount(self):
+        """The view is on the page: read the chats of Telegram and the open
+        conversation."""
         if self.page_ref is not None:
             # The Telegram conversations join the dropdown; an open one is watched.
             self.page_ref.run_task(self.load_paired_sessions)
@@ -1091,6 +1096,7 @@ class ChatView(
             self._load_conversation()
 
     def will_unmount(self):
+        """The window closes: stop everything the view has running."""
         self._cancel_running_tasks()
         self._stop_paired_poll()
         self._stop_task_watch()

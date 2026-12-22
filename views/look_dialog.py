@@ -96,6 +96,7 @@ class LookDialog:
         )
 
     def open(self) -> None:
+        """Show the dialog and remember the colours of now, for "Върни както беше"."""
         self._before = self._now()
         self._draw()
         open_dialog(self.page, self.dialog)

@@ -195,6 +195,7 @@ class RemindersView(ReadTab):
         await self.load()
 
     async def cancel_reminder(self, reminder: Reminder):
+        """Take a reminder away, after a yes; the snackbar then has "Отмени"."""
         confirmed = await confirm_dialog(
             self.page_ref,
             "Махане на напомняне",

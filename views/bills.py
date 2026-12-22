@@ -161,6 +161,7 @@ def how_line(payment_name: str, repeat_name: str = "") -> str:
 def heading(
     issuer: str, kind_name: str, amount: str, amount_color: str | None = None
 ) -> ft.Row:
+    """The first line of a card: who the bill is from and what for, and the amount."""
     name = " · ".join(part for part in (issuer, kind_name) if part)
     return ft.Row(
         [
@@ -232,6 +233,7 @@ def to_pay(bills: list[Bill]) -> list[Bill]:
 
 
 def count_line(data: Bills) -> str:
+    """The line under the title: "сметки: 5 · за плащане: 2 · постоянни: 1"."""
     unpaid = sum(1 for b in data.bills if b.unpaid)
     parts = [f"сметки: {len(data.bills)}", f"за плащане: {unpaid}"]
     if data.standing:
@@ -272,6 +274,7 @@ class BillsView(ReadTab):
         return count_line(data), controls
 
     def on_switch(self, standing: StandingBill, on: bool) -> None:
+        """The switch of a standing bill was moved: tell the backend."""
         self.page_ref.run_task(self.set_reminder, standing, on)
 
     async def set_reminder(self, standing: StandingBill, on: bool):

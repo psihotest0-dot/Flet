@@ -66,6 +66,7 @@ class Found:
 
     @property
     def message(self) -> SearchedMessage:
+        """The message itself."""
         return self.conversation.messages[self.index]
 
 

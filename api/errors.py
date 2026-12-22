@@ -44,6 +44,10 @@ class APIError(Exception):
 
     @classmethod
     def from_response(cls, response: httpx.Response) -> APIError:
+        """The error of a refused request: its text on one line, cut to the limit.
+
+        Without a text it is the status and its name.
+        """
         text = " ".join(response.text.split())
         if len(text) > ERROR_MESSAGE_LIMIT:
             text = text[: ERROR_MESSAGE_LIMIT - 3].rstrip() + "..."

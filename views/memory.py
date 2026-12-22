@@ -85,6 +85,7 @@ def fact_key_tooltip(memory) -> str | None:
 
 
 def importance_dropdown(value: int | None, **kwargs) -> ft.Dropdown:
+    """A dropdown with every importance; ``kwargs`` go to the control."""
     return ft.Dropdown(
         options=[ft.DropdownOption(option) for option in IMPORTANCE_OPTIONS],
         value=str(importance_or_default(value)),
@@ -492,10 +493,12 @@ class MemoryView(ft.Container):
         self._load_seq = 0
 
     def did_mount(self):
+        """The view is on the page: read the memories, the proposals and the rules."""
         self._load_task = self.page_ref.run_task(self.load_memories)
         self._extras_task = self.page_ref.run_task(self.load_proposals_and_rules)
 
     def will_unmount(self):
+        """The window closes: stop the loads and the wait of the filter."""
         if self._load_task is not None:
             self._load_task.cancel()
             self._load_task = None
@@ -507,6 +510,7 @@ class MemoryView(ft.Container):
             self._filter_task = None
 
     async def load_memories(self, *_args):
+        """Read the memories the filter lets through; only the newest load is shown."""
         self._load_seq += 1
         sequence = self._load_seq
 
@@ -537,6 +541,7 @@ class MemoryView(ft.Container):
         self.update_list()
 
     async def on_filter_change(self, e):
+        """Read again shortly after the last change of the filter."""
         if self._filter_task is not None and not self._filter_task.done():
             self._filter_task.cancel()
 
@@ -550,6 +555,7 @@ class MemoryView(ft.Container):
         self._filter_task = self.page_ref.run_task(debounced_load)
 
     async def on_refresh_click(self, e):
+        """The button "Обнови"."""
         await self.refresh()
 
     async def refresh(self, *_args):
@@ -569,6 +575,7 @@ class MemoryView(ft.Container):
         await self.load_rules()
 
     async def load_proposals(self):
+        """Show what Lili asks to keep; nothing changes when it could not be read."""
         cards = await proposal_cards(
             self.api_client, self.page_ref, self._on_proposal_decided
         )
@@ -588,6 +595,7 @@ class MemoryView(ft.Container):
         await self.load_rules()
 
     async def load_rules(self):
+        """Show the global rules and, apart from them, the notes "Как говорим"."""
         try:
             rules = await self.api_client.list_rules()
         except Exception as ex:
@@ -623,6 +631,7 @@ class MemoryView(ft.Container):
         )
 
     async def delete_rule(self, rule):
+        """Delete a rule or a note, after a yes."""
         note = rule.kind == STYLE_KIND
         what = "бележката" if note else "правилото"
         confirmed = await confirm_dialog(
@@ -656,12 +665,14 @@ class MemoryView(ft.Container):
 
     # ------------------------------------------------------------ new memory
     def on_new_click(self, e):
+        """Open the dialog "Нов спомен", empty."""
         self.new_content_field.value = ""
         self.new_content_field.error = None
         self.new_importance.value = str(DEFAULT_IMPORTANCE)
         open_dialog(self.page_ref, self.new_dialog)
 
     def on_new_cancel(self, e):
+        """Close the dialog "Нов спомен" and save nothing."""
         close_dialog(self.new_dialog)
 
     def _show_new_error(self, message: str):
@@ -669,6 +680,8 @@ class MemoryView(ft.Container):
         safe_update(self.new_dialog, self.new_content_field)
 
     async def on_new_save(self, e):
+        """Save the memory in the dialog; what is wrong with it is said under the
+        field."""
         if self._creating:
             return
         content = (self.new_content_field.value or "").strip()
@@ -754,6 +767,7 @@ class MemoryView(ft.Container):
         self.memories.append(memory)
 
     def remove_card(self, card: MemoryCard):
+        """Take the card of a memory off the list."""
         memory_id = card.memory.id
         self.memories = [m for m in self.memories if m.id != memory_id]
         try:
