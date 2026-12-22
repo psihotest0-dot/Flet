@@ -3,14 +3,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import flet as ft
 import httpx
 import pytest
 import respx
-from helpers import tab_labels, tab_view
+from helpers import select_tab, tab_labels, tab_view
 from tenacity import wait_none
 
 import main as main_module
@@ -1820,37 +1819,23 @@ def test_leaving_stops_everything(mock_page, mock_api_client):
 def start_app(monkeypatch, mock_page):
     monkeypatch.setattr(main_module, "setup_logging", lambda: None)
 
-    def start() -> ft.Tabs:
+    def start() -> ft.Row:
         main_module.main(mock_page)
         return mock_page.add.call_args.args[0]
 
     return start
 
 
-def select_tab(tabs: ft.Tabs, index: int) -> None:
-    tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=index)))
-
-
-def test_the_bot_is_the_fourth_tab_and_is_built_when_first_opened(start_app):
+def test_the_bot_is_built_when_first_opened(start_app):
     tabs = start_app()
 
-    assert tab_labels(tabs) == [
-        "Чат",
-        "Памет",
-        "Файлове",
-        "Бот",
-        "Файлове на Лили",
-        "Дневникът на Лили",
-        "Сметки",
-        "Напомняния",
-        "Състояние",
-    ]
-    # Until it is opened, an empty container holds its place.
-    assert not isinstance(tab_view(tabs, 3), OracleView)
+    assert "Бот" in tab_labels(tabs)
+    # Until it is opened, its place is empty.
+    assert tab_view(tabs, "Бот") is None
 
-    select_tab(tabs, 3)
+    select_tab(tabs, "Бот")
 
-    assert isinstance(tab_view(tabs, 3), OracleView)
+    assert isinstance(tab_view(tabs, "Бот"), OracleView)
 
 
 def test_opening_the_bot_tab_the_first_time_starts_its_poll_but_does_not_load_twice(
@@ -1859,8 +1844,8 @@ def test_opening_the_bot_tab_the_first_time_starts_its_poll_but_does_not_load_tw
     tabs = start_app()
     mock_page.run_task.reset_mock()
 
-    select_tab(tabs, 3)
-    view = tab_view(tabs, 3)
+    select_tab(tabs, "Бот")
+    view = tab_view(tabs, "Бот")
 
     # The first load is the view's own (when it is mounted).
     mock_page.run_task.assert_called_once_with(view.poll)
@@ -1868,41 +1853,41 @@ def test_opening_the_bot_tab_the_first_time_starts_its_poll_but_does_not_load_tw
 
 def test_the_bot_tab_is_read_again_each_time_it_is_opened_again(start_app, mock_page):
     tabs = start_app()
-    select_tab(tabs, 3)
-    view = tab_view(tabs, 3)
-    select_tab(tabs, 0)
+    select_tab(tabs, "Бот")
+    view = tab_view(tabs, "Бот")
+    select_tab(tabs, "Чат")
     mock_page.run_task.reset_mock()
 
-    select_tab(tabs, 3)
+    select_tab(tabs, "Бот")
 
     assert mock_page.run_task.call_args_list[0].args == (view.refresh,)
-    assert tab_view(tabs, 3) is view
+    assert tab_view(tabs, "Бот") is view
 
 
 def test_the_bot_polls_only_while_its_tab_is_open(start_app):
     tabs = start_app()
-    select_tab(tabs, 3)
-    view = tab_view(tabs, 3)
+    select_tab(tabs, "Бот")
+    view = tab_view(tabs, "Бот")
     assert view._polling is True
 
-    select_tab(tabs, 0)
+    select_tab(tabs, "Чат")
 
     assert view._polling is False
 
 
 def test_switching_between_files_and_the_bot_swaps_the_pollers(start_app):
     tabs = start_app()
-    select_tab(tabs, 2)
-    files_view = tab_view(tabs, 2)
+    select_tab(tabs, "Файлове")
+    files_view = tab_view(tabs, "Файлове")
     assert files_view._polling is True
 
-    select_tab(tabs, 3)
-    bot_view = tab_view(tabs, 3)
+    select_tab(tabs, "Бот")
+    bot_view = tab_view(tabs, "Бот")
 
     assert files_view._polling is False
     assert bot_view._polling is True
 
-    select_tab(tabs, 2)
+    select_tab(tabs, "Файлове")
 
     assert files_view._polling is True
     assert bot_view._polling is False
@@ -1920,8 +1905,8 @@ def test_a_new_base_url_reaches_the_bot_tab(start_app, monkeypatch):
 
     monkeypatch.setattr(main_module, "SettingsDialog", Spy)
     tabs = start_app()
-    select_tab(tabs, 3)
-    view = tab_view(tabs, 3)
+    select_tab(tabs, "Бот")
+    view = tab_view(tabs, "Бот")
     previous = view.api_client
 
     captured["on_save"]("http://127.0.0.1:9000", "Ти")

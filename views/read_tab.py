@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import flet as ft
@@ -48,6 +49,8 @@ class ReadTab(ft.Container):
         self.page_ref = page
         self.api_client = api_client
         self.data: Any = None
+        # Told what was read each time (``main``: the badge of the menu counts it).
+        self.on_loaded: Callable[[Any], None] | None = None
         self.expand = True
         self.alignment = ft.Alignment.TOP_CENTER
         self.padding = 10
@@ -158,6 +161,8 @@ class ReadTab(ft.Container):
         self.count.value, self.list_column.controls = self.render(data)
         self.notice.visible = False
         safe_update(self, self.count, self.list_column, self.notice)
+        if self.on_loaded is not None:
+            self.on_loaded(data)
         await self.after_load(sequence)
 
     def _show_notice(self, text: str):

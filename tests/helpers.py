@@ -12,6 +12,8 @@ from flet.messaging.protocol import MessageAction, configure_encode_object_for_m
 from flet.messaging.session import Session
 from flet.pubsub.pubsub_hub import PubSubHub
 
+from views.side_menu import SideMenu
+
 
 class MountedPage:
     """Stands in for the page of one control that is on screen.
@@ -40,15 +42,29 @@ def mounted(control_class: type):
     return patch.object(control_class, "page", property(lambda self: MountedPage(self)))
 
 
-def tab_view(tabs: ft.Tabs, index: int) -> ft.Control:
-    """The content of tab ``index`` as ``main`` builds it (a bar over the views)."""
-    _bar, contents = tabs.content.controls
-    return contents.controls[index]
+def menu_of(app: ft.Row) -> SideMenu:
+    """The side menu of the window as ``main`` builds it (the menu, then the tabs)."""
+    return app.controls[0]
 
 
-def tab_labels(tabs: ft.Tabs) -> list[str]:
-    bar, _contents = tabs.content.controls
-    return [tab.label for tab in bar.tabs]
+def tab_labels(app: ft.Row) -> list[str]:
+    """The tabs in the order of the menu, without the entries that show a dialog."""
+    return [entry.label for entry in menu_of(app).entries if entry.opens]
+
+
+def tab_slot(app: ft.Row, label: str) -> ft.Container:
+    """The place of the tab ``label``: visible while it is the open one."""
+    return app.controls[1].controls[tab_labels(app).index(label)]
+
+
+def tab_view(app: ft.Row, label: str) -> ft.Control | None:
+    """What stands in the tab ``label``; ``None`` until it is opened."""
+    return tab_slot(app, label).content
+
+
+def select_tab(app: ft.Row, label: str) -> None:
+    """Press ``label`` in the menu (a tab, or an entry that shows a dialog)."""
+    menu_of(app).lines[label].on_click(None)
 
 
 class RecordingConnection:

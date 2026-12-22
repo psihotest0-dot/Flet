@@ -6,6 +6,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -19,7 +20,9 @@ from state.settings import (
     load_settings,
     save_settings,
 )
+from views import badges as menu_badges
 from views import power, theme
+from views.badges import BadgeWatch
 from views.bills import BillsView
 from views.chat import ChatView
 from views.diary import DiaryView
@@ -27,11 +30,20 @@ from views.files import FilesView
 from views.look_dialog import LookDialog
 from views.memory import MemoryView
 from views.oracle import OracleView
+from views.read_tab import ReadTab
 from views.reminders import RemindersView
 from views.settings_dialog import (
     INSECURE_URL_NOTE,
     SettingsDialog,
     is_plain_http_to_another_computer,
+)
+from views.side_menu import (
+    ADVANCED,
+    DAILY,
+    LILI,
+    NARROW_BELOW,
+    MenuEntry,
+    SideMenu,
 )
 from views.system_status import SystemStatusView
 from views.ui_utils import (
@@ -54,9 +66,12 @@ CLOSE_TIMEOUT = 5.0
 
 @dataclass(frozen=True)
 class TabSpec:
-    """One tab: its label, how its view is built and how it is re-read."""
+    """One screen of the menu: its label, where it stands, how its view is built and
+    how it is re-read."""
 
     label: str
+    icon: ft.IconData
+    group: str
     # Builds the view on the first visit. ``None`` for the chat, built at once.
     build: Callable[[ft.Page, APIClient], ft.Control] | None
     # The view's method that re-reads its data: when the tab is opened again, and when
@@ -64,20 +79,30 @@ class TabSpec:
     reload: str | None = None
 
 
-# The order of the tab bar. Label, view and reload of a tab are one entry, so a
-# tab moved in this list keeps all three; three tables by index did not. The chat
-# stays first: the start and its keyboard shortcuts use index 0.
+# The order of the menu (``views/side_menu.py``). Label, view and reload of a tab are
+# one entry, so a tab moved in this list keeps all three; three tables by index did
+# not. The chat stays first: the start and its keyboard shortcuts use index 0.
 TABS = (
-    TabSpec("Чат", None),
-    TabSpec("Памет", MemoryView, "refresh"),
-    TabSpec("Файлове", FilesView, "initial_load"),
-    TabSpec("Бот", OracleView, "refresh"),
-    TabSpec("Файлове на Лили", UserFilesView, "refresh"),
-    TabSpec("Дневникът на Лили", DiaryView, "refresh"),
-    TabSpec("Сметки", BillsView, "refresh"),
-    TabSpec("Напомняния", RemindersView, "refresh"),
-    TabSpec("Състояние", SystemStatusView, "refresh"),
+    TabSpec("Чат", ft.Icons.CHAT_BUBBLE_OUTLINE, DAILY, None),
+    TabSpec(menu_badges.BILLS, ft.Icons.RECEIPT_LONG, DAILY, BillsView, "refresh"),
+    TabSpec(menu_badges.REMINDERS, ft.Icons.ALARM, DAILY, RemindersView, "refresh"),
+    TabSpec(
+        menu_badges.FILES, ft.Icons.FOLDER_OUTLINED, DAILY, FilesView, "initial_load"
+    ),
+    TabSpec(menu_badges.MEMORY, ft.Icons.PSYCHOLOGY, LILI, MemoryView, "refresh"),
+    TabSpec("Дневникът на Лили", ft.Icons.MENU_BOOK, LILI, DiaryView, "refresh"),
+    TabSpec(menu_badges.LILI_FILES, ft.Icons.EDIT_NOTE, LILI, UserFilesView, "refresh"),
+    TabSpec("Бот", ft.Icons.SMART_TOY_OUTLINED, ADVANCED, OracleView, "refresh"),
+    TabSpec(
+        menu_badges.STATUS,
+        ft.Icons.MONITOR_HEART_OUTLINED,
+        ADVANCED,
+        SystemStatusView,
+        "refresh",
+    ),
 )
+SETTINGS_LABEL = "Настройки"
+COLORS_LABEL = "Цветове"
 # Libraries that log every single request on INFO.
 NOISY_LOGGERS = ("httpx", "httpcore")
 UNEXPECTED_ERROR_TEXT = "Възникна неочаквана грешка. Подробностите са в app.log."
@@ -267,6 +292,7 @@ def main(page: ft.Page):
         # "Спри" cancelling on a client that was not streaming.
         if api_client.base_url != settings.base_url:
             api_client.set_base_url(settings.base_url)
+            badge_watch.start_over()
             # The tooltip and the banner name the address.
             show_connection()
         chat_view.set_display_name(settings.display_name)
@@ -369,6 +395,8 @@ def main(page: ft.Page):
         was_offline = healthy is False
         healthy = is_healthy
         show_connection()
+        if is_healthy:
+            badge_watch.start_over()
         if is_healthy and was_offline:
             logger.info("The connection to the backend is back.")
             show_snackbar(page, "Връзката е възстановена.", success=True)
@@ -460,13 +488,7 @@ def main(page: ft.Page):
             [ft.Text("AI Agent"), status_pill], alignment=ft.MainAxisAlignment.START
         ),
         actions=[
-            ft.IconButton(
-                ft.Icons.PALETTE,
-                tooltip="Цветове",
-                on_click=lambda e: look_dialog.open(),
-            ),
             theme_button,
-            ft.IconButton(ft.Icons.SETTINGS, on_click=open_settings),
             ft.IconButton(
                 ft.Icons.POWER_SETTINGS_NEW,
                 tooltip=power.POWER_TOOLTIP,
@@ -476,12 +498,41 @@ def main(page: ft.Page):
         ],
     )
 
+    # The tab that is open now, by its place in ``TABS``.
+    open_index = 0
+    menu = SideMenu(
+        [
+            MenuEntry(tab.label, tab.icon, tab.group, partial(lambda i: open_tab(i), i))
+            for i, tab in enumerate(TABS)
+        ]
+        + [
+            MenuEntry(
+                SETTINGS_LABEL,
+                ft.Icons.SETTINGS,
+                ADVANCED,
+                lambda: open_settings(None),
+                opens=False,
+            ),
+            MenuEntry(
+                COLORS_LABEL,
+                ft.Icons.PALETTE,
+                ADVANCED,
+                lambda: look_dialog.open(),
+                opens=False,
+            ),
+        ],
+        narrow=(page.width or page.window.width) < NARROW_BELOW,
+    )
+    badge_watch = BadgeWatch(api_client, menu.set_badge, lambda: healthy is True)
+    api_client.on_write = badge_watch.ask
+
     async def probe_backend() -> bool:
         # Saving a new Base URL points the same client at it, so the indicator
         # follows the new address on its next poll.
         return await api_client.check_health()
 
     task_handle = page.run_task(run_health_checks, probe_backend, set_status)
+    badges_handle = page.run_task(badge_watch.run)
 
     closing = False
 
@@ -512,7 +563,8 @@ def main(page: ft.Page):
         # Each step on its own: a view whose clean-up raises must not keep the
         # other views running or the HTTP client open.
         steps: list[tuple[str, Callable[[], object]]] = [
-            ("the health poll", task_handle.cancel)
+            ("the health poll", task_handle.cancel),
+            ("the badges", badges_handle.cancel),
         ]
         # Their own clean-up: the pollers, the loads, the stream.
         steps += [(type(view).__name__, view.will_unmount) for view in views.values()]
@@ -552,28 +604,22 @@ def main(page: ft.Page):
 
     # Views are mounted lazily: creating all of them up front issued an API call
     # per tab and started the pollers before the user opened a single tab. One
-    # slot for every tab; an empty container stands in for a view that has not
-    # been opened yet.
-    tab_contents = ft.TabBarView(
+    # slot for every tab, of which one is visible; it is empty until the tab is opened.
+    slots = [
+        ft.Container(expand=True, visible=index == 0) for index in range(len(TABS))
+    ]
+    slots[0].content = chat_view
+    window_body = ft.Row(
+        [
+            menu,
+            ft.Column(
+                slots,
+                expand=True,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            ),
+        ],
         expand=True,
-        controls=[chat_view, *(ft.Container() for _ in TABS[1:])],
-    )
-    tabs = ft.Tabs(
-        length=len(TABS),
-        selected_index=0,
-        animation_duration=300,
-        content=ft.Column(
-            expand=True,
-            controls=[
-                ft.TabBar(
-                    tabs=[ft.Tab(label=tab.label) for tab in TABS],
-                    label_color=theme.TAB,
-                    indicator_color=theme.TAB,
-                ),
-                tab_contents,
-            ],
-        ),
-        expand=1,
+        vertical_alignment=ft.CrossAxisAlignment.STRETCH,
     )
 
     def ensure_view(index: int) -> ft.Control:
@@ -585,8 +631,10 @@ def main(page: ft.Page):
                 return chat_view
             view = build(page, api_client)
             views[index] = view
-            tab_contents.controls[index] = view
-            safe_update(page, tab_contents)
+            slots[index].content = view
+            if isinstance(view, ReadTab):
+                # What the tab has read is what its badge says.
+                view.on_loaded = partial(badge_watch.take, TABS[index].label)
         return view
 
     def reload_tab(index: int) -> None:
@@ -602,14 +650,19 @@ def main(page: ft.Page):
         tabs are read when they are opened.
         """
         chat_view.read_again()
-        reload_tab(tabs.selected_index or 0)
+        reload_tab(open_index)
 
-    def on_tab_change(e):
-        index = e.control.selected_index or 0
-        if not 0 <= index < len(TABS):
+    def open_tab(index: int) -> None:
+        """Show tab ``index``, chosen in the menu."""
+        nonlocal open_index
+        if index == open_index:
             return
+        left, open_index = open_index, index
         existed = index in views
         ensure_view(index)
+        slots[left].visible, slots[index].visible = False, True
+        safe_update(page, slots[left], slots[index])
+        menu.select(TABS[index].label)
         if existed:
             # A new view loads itself when it is mounted. An existing one is
             # re-read on every visit: memories also appear in the background
@@ -622,21 +675,24 @@ def main(page: ft.Page):
                 # conversation only while their tab is the visible one.
                 polled_view.set_active(polled_index == index)
 
-    tabs.on_change = on_tab_change
+    def fit_menu(e: ft.PageResizeEvent) -> None:
+        menu.set_narrow(e.width < NARROW_BELOW)
+
+    page.on_resize = fit_menu
 
     def on_key(e: ft.KeyboardEvent):
         """The shortcuts of the chat, while its tab is the open one and no dialog is."""
         chat = views.get(0)
-        if isinstance(chat, ChatView) and not tabs.selected_index:
+        if isinstance(chat, ChatView) and open_index == 0:
             if not has_open_dialog(page):
                 chat.handle_key(e)
 
     page.on_keyboard_event = on_key
 
-    # The banner first and the tabs last: the tabs take the rest of the height.
+    # The banners first and the menu with the open tab last: it takes the rest.
     page.add(offline_banner)
     page.add(insecure_banner)
-    page.add(tabs)
+    page.add(window_body)
     keep_the_window_alive(page)
 
 

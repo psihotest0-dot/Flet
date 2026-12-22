@@ -44,10 +44,10 @@ source = ["api", "state", "views", "main"]
 branch = true
 
 [tool.coverage.report]
-# Measured 95.0 % (statements and branches) on 2026-11-21; the minimum is a
+# Measured 96 % (statements and branches) on 2026-12-22; the minimum is a
 # little below it so a small refactor does not turn CI red. Raise it when the
 # number goes up.
-fail_under = 94
+fail_under = 95
 skip_covered = true
 
 [tool.ruff]

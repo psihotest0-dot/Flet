@@ -41,9 +41,8 @@ SCROLL_SETTLE_DELAY = 0.15
 SETTLE_ROUNDS = 10
 # The client builds the page of a tab anew each time the tab is opened, and the list
 # of messages with it - at its top. The jump back to the end waits this long
-# (seconds) for the tabs to slide into place (their ``animation_duration`` in
-# ``main.py`` is 300 ms) and for the rows to be laid out.
-TAB_RETURN_DELAY = 0.45
+# (seconds) for the rows to be laid out.
+TAB_RETURN_DELAY = 0.15
 
 
 class ChatScrollMixin:

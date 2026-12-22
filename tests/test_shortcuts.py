@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import flet as ft
 import pytest
-from helpers import tab_view
+from helpers import select_tab, tab_view
 
 import main as main_module
 from state.settings import Settings, save_settings
@@ -18,10 +18,10 @@ from views.ui_utils import close_dialog, has_open_dialog, open_dialog
 
 @pytest.fixture
 def start_app(monkeypatch, mock_page):
-    """Run ``main.main`` against a mock page and return the Tabs it mounts."""
+    """Run ``main.main`` against a mock page and return what it mounts last."""
     monkeypatch.setattr(main_module, "setup_logging", lambda: None)
 
-    def start() -> ft.Tabs:
+    def start() -> ft.Row:
         main_module.main(mock_page)
         return mock_page.add.call_args.args[0]
 
@@ -204,8 +204,7 @@ def test_the_app_listens_to_the_keyboard_and_gives_the_chat_its_keys(
         )
     )
     tabs = start_app()
-    assert isinstance(tab_view(tabs, 0), ChatView)
-    tabs.selected_index = 0
+    assert isinstance(tab_view(tabs, "Чат"), ChatView)
 
     with patch.object(ChatView, "handle_key") as handle:
         event = key("F2")
@@ -216,7 +215,7 @@ def test_the_app_listens_to_the_keyboard_and_gives_the_chat_its_keys(
 
 def test_the_keys_are_ignored_on_another_tab(start_app, mock_page):
     tabs = start_app()
-    tabs.selected_index = 2
+    select_tab(tabs, "Файлове")
 
     with patch.object(ChatView, "handle_key") as handle:
         mock_page.on_keyboard_event(key("F2"))
@@ -225,8 +224,7 @@ def test_the_keys_are_ignored_on_another_tab(start_app, mock_page):
 
 
 def test_the_keys_are_ignored_while_a_dialog_is_open(start_app, mock_page):
-    tabs = start_app()
-    tabs.selected_index = 0
+    start_app()
     open_dialog(mock_page, ft.AlertDialog(title=ft.Text("Изтриване")))
 
     with patch.object(ChatView, "handle_key") as handle:

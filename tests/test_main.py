@@ -14,7 +14,7 @@ import httpx
 import pytest
 import respx
 from flet.messaging.protocol import MessageAction
-from helpers import real_session, tab_labels, tab_view
+from helpers import menu_of, real_session, select_tab, tab_view
 
 import main as main_module
 import views.chat_scroll as chat_scroll_module
@@ -44,10 +44,10 @@ def restore_logger_levels():
 
 @pytest.fixture
 def start_app(monkeypatch, mock_page):
-    """Run ``main.main`` against a mock page and return the Tabs it mounts."""
+    """Run ``main.main`` against a mock page and return what it mounts last."""
     monkeypatch.setattr(main_module, "setup_logging", lambda: None)
 
-    def start() -> ft.Tabs:
+    def start() -> ft.Row:
         main_module.main(mock_page)
         return mock_page.add.call_args.args[0]
 
@@ -198,7 +198,7 @@ def test_saving_settings_keeps_the_identity_and_repoints_the_same_client(
         )
     )
     tabs = start_app()
-    chat_view = tab_view(tabs, 0)
+    chat_view = tab_view(tabs, "Чат")
     previous_client = chat_view.api_client
     assert settings_dialog_spy["user_id"] == USER_ID
     assert settings_dialog_spy["base_url"] == "http://localhost:8080"
@@ -229,7 +229,7 @@ async def test_saving_the_address_keeps_a_chat_opened_after_the_start(
         )
     )
     tabs = start_app()
-    chat_view = tab_view(tabs, 0)
+    chat_view = tab_view(tabs, "Чат")
     await chat_view.on_new_chat_click(None)
     opened = chat_view.session_id
 
@@ -268,7 +268,7 @@ def test_main_and_the_chat_work_on_the_same_settings(start_app):
 
     tabs = start_app()
 
-    chat_view = tab_view(tabs, 0)
+    chat_view = tab_view(tabs, "Чат")
     # The first chat the view made is already in what main holds.
     assert chat_view.settings.user_id == USER_ID
     assert chat_view.settings.session_id == chat_view.session_id
@@ -284,7 +284,7 @@ def test_a_failed_save_leaves_the_address_and_the_name_as_they_were(
         Settings(user_id=USER_ID, base_url="http://localhost:8080", display_name="Иван")
     )
     tabs = start_app()
-    chat_view = tab_view(tabs, 0)
+    chat_view = tab_view(tabs, "Чат")
     monkeypatch.setattr(main_module, "save_settings", lambda _settings: False)
 
     with patch.object(main_module, "show_snackbar") as snackbar:
@@ -313,7 +313,7 @@ def test_saving_settings_never_closes_the_client(
     # copy the user_id). Closing the client cut off the answer being streamed.
     save_settings(Settings(user_id=USER_ID, base_url="http://localhost:8080"))
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
     mock_page.run_task.reset_mock()
 
     settings_dialog_spy["on_save"](new_url, "Ти")
@@ -331,7 +331,7 @@ async def test_a_client_held_from_before_the_save_reaches_the_new_address(
     save_settings(Settings(user_id=USER_ID, base_url="http://localhost:8080"))
     tabs = start_app()
     # What a proposal card or a chat message got when it was drawn.
-    held = tab_view(tabs, 0).api_client
+    held = tab_view(tabs, "Чат").api_client
     old = respx.post("http://localhost:8080/proposals/7/approve")
     new = respx.post("http://127.0.0.1:9000/proposals/7/approve").mock(
         return_value=httpx.Response(200, json={"id": 7, "status": "approved"})
@@ -349,7 +349,7 @@ async def test_stop_still_reaches_the_answer_being_streamed_after_a_save(
     start_app, settings_dialog_spy
 ):
     tabs = start_app()
-    chat_view = tab_view(tabs, 0)
+    chat_view = tab_view(tabs, "Чат")
     # The view reads the answer in a task of its own and keeps it.
     answer = asyncio.get_running_loop().create_task(asyncio.sleep(10))
     chat_view._stream_task = answer
@@ -368,12 +368,10 @@ def test_dialog_is_built_with_the_saved_chat_name_and_reopens_with_it(
     start_app()
     assert settings_dialog_spy["display_name"] == "Иван"
 
-    open_settings = next(
-        b for b in mock_page.appbar.actions if b.icon == ft.Icons.SETTINGS
-    ).on_click
-    open_settings(None)
+    app = mock_page.add.call_args.args[0]
+    select_tab(app, "Настройки")
     settings_dialog_spy["on_save"]("http://localhost:8080", "Мария")
-    open_settings(None)
+    select_tab(app, "Настройки")
 
     assert settings_dialog_spy["dialog"].opened_with == [
         ("http://localhost:8080", "Иван"),
@@ -392,7 +390,7 @@ def test_saving_a_chat_name_persists_it_and_relabels_the_open_chat(
         )
     )
     tabs = start_app()
-    chat_view = tab_view(tabs, 0)
+    chat_view = tab_view(tabs, "Чат")
     mine = chat_view.add_message("user", "здравей", notify=False)
     answer = chat_view.add_message("assistant", "здрасти", notify=False)
     assert mine.sender_label.value == "Ти"
@@ -431,14 +429,15 @@ async def test_closing_the_window_stops_the_health_poll_and_closes_the_client(
     start_app, mock_page, caplog
 ):
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
     health_task = mock_page.run_task.return_value
     caplog.set_level(logging.INFO, logger="main")
 
     # What Flet sends when the X of the window is pressed.
     await mock_page.window.on_event(window_event(ft.WindowEventType.CLOSE))
 
-    health_task.cancel.assert_called_once()
+    # Two tasks run for the whole session: the health poll and the badges.
+    assert health_task.cancel.call_count == 2
     assert client.client.is_closed is True
     mock_page.window.destroy.assert_awaited_once()
     assert "The window was closed" in caplog.text
@@ -449,7 +448,7 @@ async def test_closing_the_window_after_a_save_closes_the_one_client(
     start_app, settings_dialog_spy, mock_page
 ):
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
     settings_dialog_spy["on_save"]("http://127.0.0.1:9000", "Ти")
 
     await mock_page.window.on_event(window_event(ft.WindowEventType.CLOSE))
@@ -461,9 +460,9 @@ async def test_closing_the_window_after_a_save_closes_the_one_client(
 @pytest.mark.asyncio
 async def test_closing_the_window_stops_what_the_open_tabs_run(start_app, mock_page):
     tabs = start_app()
-    select_tab(tabs, 2)
-    select_tab(tabs, 3)
-    files_view, bot_view = tab_view(tabs, 2), tab_view(tabs, 3)
+    select_tab(tabs, "Файлове")
+    select_tab(tabs, "Бот")
+    files_view, bot_view = tab_view(tabs, "Файлове"), tab_view(tabs, "Бот")
     assert bot_view._polling is True
 
     await mock_page.window.on_event(window_event(ft.WindowEventType.CLOSE))
@@ -487,7 +486,7 @@ async def test_closing_the_window_stops_what_the_open_tabs_run(start_app, mock_p
 )
 async def test_other_window_events_close_nothing(start_app, mock_page, event_type):
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
     health_task = mock_page.run_task.return_value
 
     await mock_page.window.on_event(window_event(event_type))
@@ -504,7 +503,7 @@ async def test_a_failed_clean_up_still_lets_the_window_go(
     # prevent_close holds the window until destroy(): if the clean-up raised
     # before it, the X button would do nothing and the app could only be killed.
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
 
     async def broken_close():
         raise RuntimeError("the pool is broken")
@@ -522,10 +521,10 @@ async def test_a_view_whose_clean_up_raises_stops_neither_the_others_nor_the_cli
     start_app, mock_page, monkeypatch, caplog
 ):
     tabs = start_app()
-    select_tab(tabs, 2)
-    select_tab(tabs, 3)
-    files_view, bot_view = tab_view(tabs, 2), tab_view(tabs, 3)
-    client = tab_view(tabs, 0).api_client
+    select_tab(tabs, "Файлове")
+    select_tab(tabs, "Бот")
+    files_view, bot_view = tab_view(tabs, "Файлове"), tab_view(tabs, "Бот")
+    client = tab_view(tabs, "Чат").api_client
 
     def broken_unmount():
         raise RuntimeError("the poller is gone")
@@ -547,7 +546,7 @@ async def test_a_clean_up_that_hangs_does_not_hold_the_window(
     start_app, mock_page, monkeypatch, caplog
 ):
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
     monkeypatch.setattr(main_module, "CLOSE_TIMEOUT", 0.01)
 
     async def never_returns():
@@ -568,7 +567,7 @@ async def test_a_second_press_of_the_x_is_not_served_twice(
     start_app, mock_page, monkeypatch
 ):
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
     health_task = mock_page.run_task.return_value
     closes = []
     release = asyncio.Event()
@@ -589,7 +588,8 @@ async def test_a_second_press_of_the_x_is_not_served_twice(
     await first
 
     assert closes == [1]
-    health_task.cancel.assert_called_once()
+    # The health poll and the badges, each once.
+    assert health_task.cancel.call_count == 2
     mock_page.window.destroy.assert_awaited_once()
 
 
@@ -640,10 +640,10 @@ def power_button(mock_page):
     )
 
 
-def test_the_power_button_stands_last_next_to_the_settings(start_app, mock_page):
+def test_the_power_button_stands_last(start_app, mock_page):
     start_app()
     icons = [b.icon for b in mock_page.appbar.actions]
-    assert icons[-2:] == [ft.Icons.SETTINGS, ft.Icons.POWER_SETTINGS_NEW]
+    assert icons == [ft.Icons.LIGHT_MODE, ft.Icons.POWER_SETTINGS_NEW]
 
 
 @pytest.mark.asyncio
@@ -651,7 +651,7 @@ async def test_power_off_asks_starts_the_script_and_closes_the_window(
     start_app, mock_page, power_spy
 ):
     tabs = start_app()
-    client = tab_view(tabs, 0).api_client
+    client = tab_view(tabs, "Чат").api_client
 
     await power_button(mock_page).on_click(None)
 
@@ -731,18 +731,12 @@ async def test_connection_indicator_follows_the_saved_base_url(
 
 
 # ------------------------------------------------------------------ memory tab
-def select_tab(tabs: ft.Tabs, index: int) -> None:
-    # Like the client: the control has the new index when the event comes.
-    tabs.selected_index = index
-    tabs.on_change(SimpleNamespace(control=tabs))
-
-
 def test_switching_chats_does_not_reload_the_memories(start_app, mock_page):
     # Memories belong to the user, not to a chat. Reloading goes through
     # page.run_task(memory_view.load_memories), so no task means no request.
     tabs = start_app()
-    select_tab(tabs, 1)
-    chat_view = tab_view(tabs, 0)
+    select_tab(tabs, "Памет")
+    chat_view = tab_view(tabs, "Чат")
     mock_page.run_task.reset_mock()
 
     chat_view.on_session_changed("another-session")
@@ -755,7 +749,7 @@ def test_switching_chats_logs_only_the_start_of_the_session_id(caplog, start_app
     tabs = start_app()
     caplog.set_level(logging.INFO, logger="main")
 
-    tab_view(tabs, 0).on_session_changed(session_id)
+    tab_view(tabs, "Чат").on_session_changed(session_id)
 
     # AGENTS.md rule 7: the full session_id is the key to the conversation.
     assert "Active chat session changed to 77777777" in caplog.text
@@ -766,49 +760,47 @@ def test_memory_tab_reloads_each_time_it_is_opened_again(start_app, mock_page):
     tabs = start_app()
     mock_page.run_task.reset_mock()
 
-    select_tab(tabs, 1)
-    memory_view = tab_view(tabs, 1)
+    select_tab(tabs, "Памет")
+    memory_view = tab_view(tabs, "Памет")
     # The first visit builds the view, which loads itself when it is mounted.
     mock_page.run_task.assert_not_called()
 
-    select_tab(tabs, 0)
+    select_tab(tabs, "Чат")
     # The chat tab, opened again, goes back to the end of its conversation.
     mock_page.run_task.reset_mock()
-    select_tab(tabs, 1)
+    select_tab(tabs, "Памет")
     # The proposals and the rules with it: Lili may have made a new one in the chat.
     mock_page.run_task.assert_called_once_with(memory_view.refresh)
-    assert tab_view(tabs, 1) is memory_view
+    assert tab_view(tabs, "Памет") is memory_view
 
 
 @pytest.mark.parametrize(
-    ("index", "label", "view_class", "reload"),
+    ("label", "view_class", "reload"),
     [
-        (1, "Памет", MemoryView, "refresh"),
-        (2, "Файлове", FilesView, "initial_load"),
-        (3, "Бот", OracleView, "refresh"),
-        (4, "Файлове на Лили", UserFilesView, "refresh"),
-        (5, "Дневникът на Лили", DiaryView, "refresh"),
-        (6, "Сметки", BillsView, "refresh"),
-        (7, "Напомняния", RemindersView, "refresh"),
-        (8, "Състояние", SystemStatusView, "refresh"),
+        ("Памет", MemoryView, "refresh"),
+        ("Файлове", FilesView, "initial_load"),
+        ("Бот", OracleView, "refresh"),
+        ("Файлове на Лили", UserFilesView, "refresh"),
+        ("Дневникът на Лили", DiaryView, "refresh"),
+        ("Сметки", BillsView, "refresh"),
+        ("Напомняния", RemindersView, "refresh"),
+        ("Състояние", SystemStatusView, "refresh"),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )
 def test_each_tab_has_its_label_its_view_and_its_reload(
-    start_app, mock_page, index, label, view_class, reload
+    start_app, mock_page, label, view_class, reload
 ):
     # Label, view and reload were three tables by index: a tab moved in one of
     # them silently reloaded another tab's view, or none.
     tabs = start_app()
-    assert tab_labels(tabs)[index] == label
-
-    select_tab(tabs, index)
-    view = tab_view(tabs, index)
+    select_tab(tabs, label)
+    view = tab_view(tabs, label)
     assert isinstance(view, view_class)
 
-    select_tab(tabs, 0)
+    select_tab(tabs, "Чат")
     mock_page.run_task.reset_mock()
-    select_tab(tabs, index)
+    select_tab(tabs, label)
     # The pollers of the files and the bot tabs also start through run_task.
     reloads = [
         call.args[0].__name__
@@ -817,20 +809,20 @@ def test_each_tab_has_its_label_its_view_and_its_reload(
         and call.args[0].__name__ in ("initial_load", "refresh")
     ]
     assert reloads == [reload]
-    assert tab_view(tabs, index) is view
+    assert tab_view(tabs, label) is view
 
 
 def test_an_open_telegram_conversation_is_watched_only_while_the_chat_tab_is_open(
     start_app,
 ):
     tabs = start_app()
-    chat = tab_view(tabs, 0)
+    chat = tab_view(tabs, "Чат")
     assert chat._paired_active is True, "the chat tab is the one that opens first"
 
-    select_tab(tabs, 1)
+    select_tab(tabs, "Памет")
     assert chat._paired_active is False
 
-    select_tab(tabs, 0)
+    select_tab(tabs, "Чат")
     assert chat._paired_active is True
 
 
@@ -845,14 +837,14 @@ def test_returning_to_the_chat_tab_stops_the_pollers_of_the_other_tabs(
             lambda self, active: calls.append((type(self).__name__, active)),
         )
     tabs = start_app()
-    select_tab(tabs, 2)
-    select_tab(tabs, 3)
+    select_tab(tabs, "Файлове")
+    select_tab(tabs, "Бот")
     assert calls[-2:] == [("FilesView", False), ("OracleView", True)]
     calls.clear()
 
     # The chat view is built at once and is not made by a factory; the pollers
     # must stop all the same, or they would keep asking the backend in the background.
-    select_tab(tabs, 0)
+    select_tab(tabs, "Чат")
 
     assert sorted(calls) == [("FilesView", False), ("OracleView", False)]
 
@@ -984,13 +976,13 @@ def test_the_app_installs_the_guard_once_the_window_is_built(start_app, mock_pag
 
 # ----------------------------------------------------------------------- theme
 def toggle_button(mock_page):
-    """The button that goes to the other theme: after the colours, before settings."""
-    return mock_page.appbar.actions[1]
+    """The button that goes to the other theme."""
+    return mock_page.appbar.actions[0]
 
 
 def open_colors(mock_page) -> ft.AlertDialog:
-    """Press the palette; the dialog "Цветове" as it was shown."""
-    mock_page.appbar.actions[0].on_click(None)
+    """Open the dialog "Цветове" from the menu; as it was shown."""
+    select_tab(mock_page.add.call_args.args[0], "Цветове")
     return mock_page.show_dialog.call_args.args[0]
 
 
@@ -1079,7 +1071,7 @@ def test_a_theme_that_could_not_be_saved_is_not_switched_to(
     snackbar.assert_called_once()
     assert "Грешка при" in snackbar.call_args.args[1]
     assert mock_page.theme_mode == ft.ThemeMode.DARK
-    assert tab_view(tabs, 0).settings.theme == "dark"
+    assert tab_view(tabs, "Чат").settings.theme == "dark"
     assert toggle_button(mock_page).icon == ft.Icons.LIGHT_MODE
 
 
@@ -1099,7 +1091,7 @@ def test_the_log_names_the_theme_that_was_not_saved(
 
 def test_the_code_blocks_of_the_chat_follow_a_change_of_theme(start_app, mock_page):
     save_settings(Settings(user_id=USER_ID))
-    chat = tab_view(start_app(), 0)
+    chat = tab_view(start_app(), "Чат")
     old = chat.add_message("assistant", "```py\nx = 1\n```", notify=False)
     assert old.md.code_theme == ft.MarkdownCodeTheme.ATOM_ONE_DARK
 
@@ -1166,14 +1158,14 @@ def test_a_colour_that_could_not_be_saved_is_not_switched_to(
 
     snackbar.assert_called_once()
     assert mock_page.dark_theme == theme.dark_theme()
-    assert tab_view(tabs, 0).settings.tabs_color == "main"
+    assert tab_view(tabs, "Чат").settings.tabs_color == "main"
     assert "The look was not saved: tabs_color=green." in caplog.text
 
 
 def test_the_open_tab_is_drawn_in_the_colour_of_the_tabs(start_app):
-    bar = start_app().content.controls[0]
+    line = menu_of(start_app()).lines["Чат"]
 
-    assert bar.label_color == bar.indicator_color == theme.TAB
+    assert line.icon.color == line.text.color == theme.TAB
 
 
 # ------------------------------------------------------------------ connection
@@ -1323,9 +1315,11 @@ def test_a_connection_that_came_back_reads_the_chat_and_the_open_tab_again(
     # What failed while the backend was away stayed empty until the user moved.
     tabs = start_app()
     _pill, _banner, on_change = connection_parts(mock_page)
-    select_tab(tabs, 1)
-    select_tab(tabs, 6)
-    chat, memory, bills = (tab_view(tabs, index) for index in (0, 1, 6))
+    select_tab(tabs, "Памет")
+    select_tab(tabs, "Сметки")
+    chat, memory, bills = (
+        tab_view(tabs, label) for label in ("Чат", "Памет", "Сметки")
+    )
     on_change(False)
     mock_page.run_task.reset_mock()
 
@@ -1379,11 +1373,11 @@ def test_coming_back_to_the_chat_tab_returns_to_the_end_of_the_chat(
     start_app, mock_page
 ):
     tabs = start_app()
-    chat = tab_view(tabs, 0)
-    select_tab(tabs, 1)
+    chat = tab_view(tabs, "Чат")
+    select_tab(tabs, "Памет")
     mock_page.run_task.reset_mock()
 
-    select_tab(tabs, 0)
+    select_tab(tabs, "Чат")
 
     mock_page.run_task.assert_any_call(
         chat._settle_at_end, chat_scroll_module.TAB_RETURN_DELAY

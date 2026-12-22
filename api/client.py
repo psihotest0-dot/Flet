@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -156,7 +156,27 @@ class APIClient:
         self.base_url = base_url
         self.user_id = user_id
         headers = {"X-User-ID": user_id} if user_id else {}
-        self.client = httpx.AsyncClient(base_url=self.base_url, headers=headers)
+        # Called after each request that may have changed something on the backend, and
+        # after each answer: Lili writes too (a bill, a reminder, a proposal).
+        self.on_write: Callable[[], None] | None = None
+        self.client = httpx.AsyncClient(
+            base_url=self.base_url,
+            headers=headers,
+            event_hooks={"response": [self._after_response]},
+        )
+
+    async def _after_response(self, response: httpx.Response) -> None:
+        """Tell of a write that was accepted. An answer that is streamed has only begun
+        here; ``_stream_sse`` tells of it at its end."""
+        streamed = response.headers.get("content-type", "").startswith(
+            "text/event-stream"
+        )
+        if response.request.method != "GET" and response.is_success and not streamed:
+            self._tell_of_write()
+
+    def _tell_of_write(self) -> None:
+        if self.on_write is not None:
+            self.on_write()
 
     def set_base_url(self, base_url: str) -> None:
         """Send the next requests to ``base_url``.
@@ -834,3 +854,4 @@ class APIClient:
                     break
                 for event in parse_frame(sse.event, sse.data):
                     yield event
+        self._tell_of_write()

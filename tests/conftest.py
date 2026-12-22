@@ -71,6 +71,7 @@ def mock_page():
     # ``window`` is a field with a factory, so the spec does not know it.
     page.window = MagicMock(spec=ft.Window)
     page.window.destroy = AsyncMock()
+    page.width = 1100
     # Like the real page: a dialog that was shown is open.
     page.show_dialog.side_effect = lambda dialog: setattr(dialog, "open", True)
     return page

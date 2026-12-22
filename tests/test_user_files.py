@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import flet as ft
 import httpx
 import pytest
 import respx
-from helpers import tab_labels, tab_view
+from helpers import select_tab, tab_view
 
 import main as main_module
 from api.client import APIClient
@@ -666,35 +665,30 @@ async def test_refresh_and_the_refresh_button_load_again(mock_page):
 def start_app(monkeypatch, mock_page):
     monkeypatch.setattr(main_module, "setup_logging", lambda: None)
 
-    def start() -> ft.Tabs:
+    def start() -> ft.Row:
         main_module.main(mock_page)
         return mock_page.add.call_args.args[0]
 
     return start
 
 
-def select_tab(tabs: ft.Tabs, index: int) -> None:
-    tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=index)))
-
-
-def test_the_files_of_the_assistant_are_the_fifth_tab_and_built_when_first_opened(
+def test_the_files_of_the_assistant_are_built_when_first_opened(
     start_app,
 ):
     tabs = start_app()
 
-    assert tab_labels(tabs)[4] == "Файлове на Лили"
-    assert not isinstance(tab_view(tabs, 4), UserFilesView)
+    assert tab_view(tabs, "Файлове на Лили") is None
 
-    select_tab(tabs, 4)
+    select_tab(tabs, "Файлове на Лили")
 
-    assert isinstance(tab_view(tabs, 4), UserFilesView)
+    assert isinstance(tab_view(tabs, "Файлове на Лили"), UserFilesView)
 
 
 def test_the_first_visit_does_not_load_twice(start_app, mock_page):
     tabs = start_app()
     mock_page.run_task.reset_mock()
 
-    select_tab(tabs, 4)
+    select_tab(tabs, "Файлове на Лили")
 
     # The view loads itself when it is mounted; the tab handler adds nothing.
     mock_page.run_task.assert_not_called()
@@ -702,15 +696,15 @@ def test_the_first_visit_does_not_load_twice(start_app, mock_page):
 
 def test_the_tab_is_read_again_each_time_it_is_opened_again(start_app, mock_page):
     tabs = start_app()
-    select_tab(tabs, 4)
-    view = tab_view(tabs, 4)
-    select_tab(tabs, 0)
+    select_tab(tabs, "Файлове на Лили")
+    view = tab_view(tabs, "Файлове на Лили")
+    select_tab(tabs, "Чат")
     mock_page.run_task.reset_mock()
 
-    select_tab(tabs, 4)
+    select_tab(tabs, "Файлове на Лили")
 
     mock_page.run_task.assert_called_once_with(view.refresh)
-    assert tab_view(tabs, 4) is view
+    assert tab_view(tabs, "Файлове на Лили") is view
 
 
 # ------------------------------------------------------ with a real Flet session

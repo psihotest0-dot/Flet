@@ -11,7 +11,7 @@ import flet as ft
 import httpx
 import pytest
 import respx
-from helpers import tab_labels, tab_view
+from helpers import select_tab, tab_view
 
 import main as main_module
 from api.client import APIClient
@@ -362,26 +362,21 @@ async def test_refresh_and_the_refresh_button_load_again(mock_page):
 def start_app(monkeypatch, mock_page):
     monkeypatch.setattr(main_module, "setup_logging", lambda: None)
 
-    def start() -> ft.Tabs:
+    def start() -> ft.Row:
         main_module.main(mock_page)
         return mock_page.add.call_args.args[0]
 
     return start
 
 
-def select_tab(tabs: ft.Tabs, index: int) -> None:
-    tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=index)))
-
-
 def test_the_diary_is_a_tab_and_built_when_first_opened(start_app):
     tabs = start_app()
 
-    index = tab_labels(tabs).index("Дневникът на Лили")
-    assert not isinstance(tab_view(tabs, index), DiaryView)
+    assert tab_view(tabs, "Дневникът на Лили") is None
 
-    select_tab(tabs, index)
+    select_tab(tabs, "Дневникът на Лили")
 
-    assert isinstance(tab_view(tabs, index), DiaryView)
+    assert isinstance(tab_view(tabs, "Дневникът на Лили"), DiaryView)
 
 
 # ------------------------------------------------------ with a real Flet session
