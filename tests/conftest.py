@@ -98,6 +98,7 @@ def clipboard(monkeypatch):
 def mock_api_client():
     client = MagicMock(spec=APIClient)
     client.get_messages = AsyncMock(return_value=[])
+    client.get_recent_messages = AsyncMock(return_value=[])
     client.list_memories = AsyncMock(return_value=[])
     client.list_files = AsyncMock(return_value=[])
     client.list_proposals = AsyncMock(return_value=[])

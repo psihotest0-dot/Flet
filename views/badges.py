@@ -2,13 +2,14 @@
 
 A number stands only for something the user may want to act on: bills that are late or
 nearly due, the reminders of today, what Lili asks to keep, files still being read, a
-part of the system that does not work. A screen with nothing of the kind has no badge.
+part of the system that does not work, new messages in the chats. A screen with nothing
+of the kind has no badge.
 
 ``BadgeWatch.run`` reads them from the backend every few minutes while there is a
 connection, and soon after something was written (``ask``; ``APIClient.on_write`` calls
 it). A screen that has just read its own list hands it over (``take``), so the badge and
 the list never say different numbers. A backend that does not give a list has no badge
-for it.
+for it. The new messages are counted by the chat itself (``views/chat_news.py``).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from views.ui_utils import is_unexpected
 logger = logging.getLogger(__name__)
 
 # The screens that may have a badge, as the menu calls them.
+CHAT = "Чат"
 BILLS = "Сметки"
 REMINDERS = "Напомняния"
 MEMORY = "Памет"
@@ -74,6 +76,11 @@ def _badge(parts: list[tuple[int, str]], urgent: bool = False) -> Badge | None:
         return None
     hint = " · ".join(f"{what}: {count}" for count, what in parts)
     return Badge(sum(count for count, _what in parts), hint, urgent)
+
+
+def chat_badge(count: int) -> Badge | None:
+    """The new messages in the chats that are not before the user's eyes."""
+    return _badge([(count, "нови съобщения")])
 
 
 def bills_badges(data: Bills, day: date | None = None) -> Badges:

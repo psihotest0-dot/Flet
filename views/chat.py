@@ -5,9 +5,9 @@ hold: this one has the state (``__init__``), the chats (open, new, delete), the 
 button, the history and the message field; the files of a conversation are in
 ``views.chat_attachments``, what is typed and not sent in each chat in
 ``views.chat_drafts``, the conversations shared with Telegram (their chats, older
-messages, what arrives meanwhile) in ``views.chat_paired``, the scrolling in
-``views.chat_scroll`` and the sending, regenerating and stopping of an answer in
-``views.chat_turns``.
+messages) and what is new in the open chat in ``views.chat_paired``, what is new in all
+of them in ``views.chat_news``, the scrolling in ``views.chat_scroll`` and the sending,
+regenerating and stopping of an answer in ``views.chat_turns``.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from state.chat_sessions import (
     store_chat_sessions,
     unique_chat_name,
 )
+from state.seen import load_seen
 from state.settings import Settings, load_settings, save_settings
 from views import theme
 from views.chat_archive import DELETE_FOR_GOOD, TO_ARCHIVE, ChatArchiveMixin
@@ -46,6 +47,7 @@ from views.chat_drafts import ChatDraftsMixin
 from views.chat_export import ChatExportMixin
 from views.chat_message import ChatMessage
 from views.chat_modes import ChatModesMixin
+from views.chat_news import ChatNewsMixin
 from views.chat_paired import (
     EMPTY_TAIL,
     HISTORY_PAGE_SIZE,
@@ -133,6 +135,7 @@ class ChatView(
     ChatBookMixin,
     ChatDraftsMixin,
     ChatModesMixin,
+    ChatNewsMixin,
     ChatTaskMixin,
     ChatExportMixin,
     ChatPairedMixin,
@@ -149,6 +152,9 @@ class ChatView(
         api_client: APIClient,
         on_session_changed: Callable[[str], None] | None = None,
         settings: Settings | None = None,
+        on_unread: Callable[[int], None] | None = None,
+        on_message: Callable[[], None] | None = None,
+        online: Callable[[], bool] = lambda: True,
     ):
         super().__init__()
         # ``Control.page`` is read-only and raises until the view is on the page;
@@ -156,6 +162,12 @@ class ChatView(
         self.page_ref = page
         self.api_client = api_client
         self.on_session_changed = on_session_changed
+        # How many messages wait in the chats that are not before the user's eyes, and
+        # that something was written to any of them; ``online`` says whether there is a
+        # connection to ask over (views.chat_news).
+        self.on_unread = on_unread
+        self.on_message = on_message
+        self.online = online
 
         # Never mint a new id while a saved chat exists: the dropdown has to
         # keep pointing at the session ids stored in settings.json.
@@ -194,9 +206,7 @@ class ChatView(
         # True when the history has older messages than the ones on the screen.
         self._history_truncated = False
         # The ids of the first and of the last message on the screen (``None``: not
-        # known), the row with the button for older ones, and whether an open Telegram
-        # conversation is being looked at (the chat tab is the visible one); see
-        # ``views.chat_paired``.
+        # known) and the row with the button for older ones; see ``views.chat_paired``.
         self._oldest_id: str | None = None
         self._tail_id: str | None = None
         # The end the screen had before the turns of the app it has no ids for, and the
@@ -213,8 +223,18 @@ class ChatView(
         # The line "the history did not come" with its "Опитай отново" (``None``: none).
         self._retry_row: ft.Row | None = None
         self._retry_btn: ft.TextButton | None = None
-        self._paired_active = True
-        self._paired_task: asyncio.Future | None = None
+        # What is new in the chats (views.chat_news): whether the chat tab is the visible
+        # one, the task that looks and what wakes it, what was seen up to now, the chats
+        # that were in view since the last look, whether the open one has something that
+        # is not drawn yet, and what the marks show.
+        self._tab_active = True
+        self._news_task: asyncio.Future | None = None
+        self._news_asked = asyncio.Event()
+        self._seen = load_seen()
+        self._on_screen: set[str] = {self.session_id}
+        self._open_stale = False
+        self._unread_shown: list[tuple[str, str, int]] = []
+        self.news_bar = self._build_news_bar()
 
         self.expand = True
 
@@ -440,6 +460,7 @@ class ChatView(
         self.content = ft.Column(
             controls=[
                 self.top_row,
+                self.news_bar,
                 self.messages_area,
                 self.emoji_picker,
                 self.attachments_row,
@@ -464,6 +485,7 @@ class ChatView(
         self._tail_id = None
         self._unseen_turns = None
         self._reload_after_turn = False
+        self._open_stale = False
         self._older_row = None
         self._loading_older = False
         self._retry_row = None
@@ -538,7 +560,7 @@ class ChatView(
         """Re-key the dropdown so every option points at a real session id."""
         self.session_dropdown.options = self._dropdown_options(chats)
         self.session_dropdown.value = selected_id
-        self._mark_drafts()
+        self._mark_chats()
 
     def _cloud_mode(self) -> str:
         """The model the open conversation is sent to: "auto", "cloud" or "home"."""
@@ -605,6 +627,7 @@ class ChatView(
         self._show_cloud_mode()
         self._reset_conversation()
         self._cancel_running_tasks()
+        self._note_in_view()
         if not reload_history:
             # A new or an emptied chat has no history to wait for (and nothing in it).
             self._tail_id = EMPTY_TAIL
@@ -635,6 +658,7 @@ class ChatView(
             return
         self.page_ref.run_task(self.load_paired_sessions)
         self._load_conversation(history=not self._messages_on_screen())
+        self._ask_for_news()
 
     async def _may_leave_answer(self) -> bool:
         """Whether another chat may be opened now: it stops an answer being written.
@@ -1078,10 +1102,10 @@ class ChatView(
         """The main screen says whether the chat tab is the visible one.
 
         Coming back to the tab, the reader is taken to the end of the conversation
-        (see ``return_to_end``); the open Telegram conversation is watched only
-        while the tab is visible (``ChatPairedMixin.set_active``).
+        (see ``return_to_end``), and what came to it meanwhile is drawn
+        (``ChatNewsMixin.set_active``).
         """
-        came_back = active and not self._paired_active
+        came_back = active and not self._tab_active
         super().set_active(active)
         if came_back:
             self.return_to_end()
@@ -1090,15 +1114,17 @@ class ChatView(
         """The view is on the page: read the chats of Telegram and the open
         conversation."""
         if self.page_ref is not None:
-            # The Telegram conversations join the dropdown; an open one is watched.
+            # The Telegram conversations join the dropdown; all the chats are watched,
+            # and what waited in them when the window was closed is shown at once.
             self.page_ref.run_task(self.load_paired_sessions)
-            self._start_paired_poll()
+            self._note_in_view()
+            self._start_news_watch()
             self._load_conversation()
 
     def will_unmount(self):
         """The window closes: stop everything the view has running."""
         self._cancel_running_tasks()
-        self._stop_paired_poll()
+        self._stop_news_watch()
         self._stop_task_watch()
         self._stop_reading_tick()
 
@@ -1190,7 +1216,10 @@ class ChatView(
         if last_msg_obj and last_msg_obj.role == "assistant":
             self._last_assistant_msg = last_msg_obj
             self._last_assistant_row = last_msg_obj.row
-            last_msg_obj.set_regenerate_visible(True)
+            # Not under a reminder after an answer (see ``_append_new``).
+            last_msg_obj.set_regenerate_visible(
+                len(visible) < 2 or visible[-2].role != "assistant"
+            )
 
     def _show_history_retry(self) -> None:
         """An empty chat whose history did not come: a line with "Опитай отново".

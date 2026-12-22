@@ -4,6 +4,7 @@ __pycache__/
 venv/
 app.log
 settings.json
+seen.json
 *.tmp
 .coverage
 flet_output.log

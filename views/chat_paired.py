@@ -1,18 +1,18 @@
-"""A conversation shared with Telegram: the chats, older messages, what arrives meanwhile (task 4).
+"""A conversation written to from elsewhere: the Telegram chats, older messages, new ones (task 4).
 
-``ChatPairedMixin`` is the part of ``ChatView`` that deals with the conversations the bot
+``ChatPairedMixin`` is the part of ``ChatView`` that began with the conversations the bot
 writes to (``tg-<chat id>``). The app opens them as chats of its own, so one conversation
 is read in two places: it adds the Telegram chats to the list (``load_paired_sessions``),
-reads a long one backwards ("Зареди по-стари съобщения", ``on_load_older_click``) and,
-while such a chat is open and the tab is the visible one, looks every few seconds for what
-was written to it from Telegram (``refresh_paired_chat``).
+reads a long one backwards ("Зареди по-стари съобщения", ``on_load_older_click``) and
+draws what was written to the open one meanwhile (``refresh_open_chat``). The last is for
+every chat: the backend writes reminders and reports into the ordinary ones too. When to
+look is known in ``views.chat_news``.
 
 It is a part of ``ChatView`` and not a class of its own: it works on the state that
 ``ChatView.__init__`` creates - ``api_client``, ``settings``, ``session_id``, ``chat_list``,
-``page_ref``, ``_is_streaming``, ``_load_task``, ``_last_assistant_msg`` and the five of
-its own: ``_oldest_id`` (the first message on the screen), ``_tail_id`` (the last one),
-``_unseen_turns`` (the turns of the app since the last one was known), ``_older_row`` and
-``_paired_active``.
+``page_ref``, ``_is_streaming``, ``_last_assistant_msg`` and the four of its own:
+``_oldest_id`` (the first message on the screen), ``_tail_id`` (the last one),
+``_unseen_turns`` (the turns of the app since the last one was known) and ``_older_row``.
 """
 
 from __future__ import annotations
@@ -48,11 +48,6 @@ HISTORY_PAGE_SIZE = 100
 # exist (the backend returns the newest N, oldest first).
 HISTORY_REQUEST_LIMIT = HISTORY_PAGE_SIZE + 1
 
-# How often an open Telegram conversation is looked at, and how far a failing backend
-# pushes that (it doubles after every failure).
-PAIRED_POLL_INTERVAL = 10.0
-PAIRED_POLL_MAX_INTERVAL = 60.0
-
 # The first message that was on the screen before older ones were put above it: the
 # list is scrolled back to it, so the reader keeps their place.
 OLDER_ANCHOR_KEY = "older-anchor"
@@ -67,7 +62,7 @@ EMPTY_TAIL = ""
 
 
 class ChatPairedMixin:
-    """Telegram conversations, older messages and the poll of an open one."""
+    """Telegram conversations, older messages and what is new in the open chat."""
 
     # ------------------------------------------------------------------ the chats
     async def load_paired_sessions(self, *_args) -> None:
@@ -220,54 +215,8 @@ class ChatPairedMixin:
             self.chat_list.cache_extent = None
             safe_update(self, self.chat_list)
 
-    # ---------------------------------------------- what arrives from Telegram
-    def set_active(self, active: bool) -> None:
-        """Look at an open Telegram conversation only while the chat tab is the visible one."""
-        self._paired_active = active
-
-    def _start_paired_poll(self) -> None:
-        if self._paired_task is None and self.page_ref is not None:
-            self._paired_task = self.page_ref.run_task(self._poll_paired)
-
-    def _stop_paired_poll(self) -> None:
-        if self._paired_task is not None:
-            self._paired_task.cancel()
-            self._paired_task = None
-
-    def _paired_wanted(self) -> bool:
-        """Whether the open conversation should be looked at now."""
-        loading = self._load_task is not None and not self._load_task.done()
-        return (
-            self._paired_active
-            and is_paired_session(self.session_id)
-            and not self._is_streaming
-            and not loading
-        )
-
-    async def _poll_paired(self, *_args) -> None:
-        delay = PAIRED_POLL_INTERVAL
-        failed = False
-        while True:
-            await asyncio.sleep(delay)
-            if not self._paired_wanted():
-                continue
-            try:
-                await self.refresh_paired_chat()
-            except Exception as ex:
-                # One line when it starts to fail, not one per try while the backend is down.
-                if not failed:
-                    logger.warning(
-                        "Could not refresh the Telegram conversation: %s",
-                        ex,
-                        exc_info=is_unexpected(ex),
-                    )
-                    failed = True
-                delay = min(delay * 2, PAIRED_POLL_MAX_INTERVAL)
-            else:
-                failed = False
-                delay = PAIRED_POLL_INTERVAL
-
-    async def refresh_paired_chat(self) -> bool:
+    # ------------------------------------------- what is new in the open chat
+    async def refresh_open_chat(self) -> bool:
         """Draw what was written to the open conversation since the screen was made.
 
         One small request asks for the newest message; only when its id is not the one the
@@ -304,14 +253,38 @@ class ChatPairedMixin:
             if new:
                 self._append_new(new)
             return bool(new)
+        return await self._draw_again()
+
+    def _failed_on_screen(self) -> bool:
+        """Whether the last thing on the screen is a message with "Опитай отново"."""
+        last = self._last_assistant_msg
+        return last is not None and last.failed_turn is not None
+
+    async def _draw_again(self) -> bool:
+        """Read the whole history again, unless that would take a message away.
+
+        One that did not reach the backend is only on the screen, with its "Опитай
+        отново": it stays until the user has dealt with it. Returns whether it was read.
+        """
+        if self._failed_on_screen():
+            return False
         await self.load_history()
         return True
 
     def _append_new(self, new: list) -> None:
-        """Add messages that arrived from the other channel at the end of the screen."""
-        if self._last_assistant_msg is not None:
+        """Add messages the app did not write itself at the end of the screen.
+
+        A message that failed keeps its "Опитай отново" when only Lili wrote (a
+        reminder): it is still to be sent.
+        """
+        failed_stays = self._failed_on_screen() and all(m.role != "user" for m in new)
+        after_answer = self._last_assistant_msg is not None
+        if len(new) > 1:
+            after_answer = new[-2].role == "assistant"
+        if self._last_assistant_msg is not None and not failed_stays:
             self._last_assistant_msg.set_regenerate_visible(False)
-            # Its question was answered in Telegram, or a new turn began there.
+            # Its question was answered in Telegram, or a new turn began there; after a
+            # reminder "да" is said to the reminder.
             self._last_assistant_msg.hide_yes_buttons()
         last = None
         for msg in new:
@@ -331,10 +304,14 @@ class ChatPairedMixin:
         safe_update(self)
         # Only when the reader is at the end: scrolling up to re-read is not undone.
         self._follow_stream()
-        if last is not None and last.role == "assistant":
+        if failed_stays:
+            pass
+        elif last is not None and last.role == "assistant":
             self._last_assistant_msg = last
             self._last_assistant_row = last.row
-            last.set_regenerate_visible(True)
+            # Not under a message Lili wrote by herself after her answer: a new answer
+            # takes the place of all there is after the question, a reminder too.
+            last.set_regenerate_visible(not after_answer)
         else:
             self._last_assistant_msg = None
             self._last_assistant_row = None
@@ -351,12 +328,29 @@ class ChatPairedMixin:
         Telegram) can tell these messages, which it must not draw a second time, from what
         was written from Telegram meanwhile, which it must draw.
         """
+        paired = is_paired_session(self.session_id)
         if self._unseen_turns is None:
             self._unseen_turns = (self._tail_id, [])
-        self._unseen_turns[1].append(sent)
+        turns = self._unseen_turns[1]
+        # In a chat of the app alone the answer that was replaced is the one of the last
+        # of these turns, and the turn stays as it was: a question and an answer.
+        if sent is not None or paired or not turns:
+            turns.append(sent)
         self._tail_id = None
-        if is_paired_session(self.session_id) and self.page_ref is not None:
+        if paired and self.page_ref is not None:
             self.page_ref.run_task(self._learn_tail)
+
+    def _know_regenerated(self, answer_id: str) -> None:
+        """A regenerated answer got its id: the conversation ends with it.
+
+        Not in one shared with Telegram: there the answer may be to something the screen
+        does not show yet.
+        """
+        if self._unseen_turns is None or is_paired_session(self.session_id):
+            return
+        if self._unseen_turns[1] == [None]:
+            self._unseen_turns = None
+            self._tail_id = answer_id
 
     async def _learn_tail(self, *_args) -> bool:
         """Learn the end of the conversation after turns of the app; ``True`` if it drew.
@@ -364,7 +358,8 @@ class ChatPairedMixin:
         The messages of the app's own turns are taken as seen and whatever follows them
         is drawn. When they cannot be told apart (a regeneration, a message the backend
         does not have followed by others, a known end that is gone, or more than a page
-        since) the history is read again.
+        since) the history is read again, or, with a message on the screen that did not
+        reach the backend, nothing is drawn until that is over (``_draw_again``).
         Without a turn of the app to recognise, the newest message is the end.
         """
         session_id = self.session_id
@@ -387,8 +382,10 @@ class ChatPairedMixin:
             return False
         new = after_own_turns(page, *unseen)
         if new is None:
-            await self.load_history()
-            return True
+            if await self._draw_again():
+                return True
+            self._unseen_turns = unseen
+            return False
         if new:
             self._append_new(new)
             return True
@@ -405,7 +402,9 @@ def after_own_turns(page: list, before: str | None, sent: list) -> list | None:
     right after it. ``None`` when the page cannot be matched to the turns: the caller then
     reads the whole history again rather than draw a message twice or not at all. Two
     answers in a row are such a page: one is the report of a task (``views.chat_task``),
-    and nothing says which.
+    and nothing says which. A page with no message of the user has nothing of the turns
+    (an answer is not stored without its question): the backend never got them, and what
+    is there it wrote itself.
     """
     ids = [message.id for message in page]
     if before == EMPTY_TAIL:
@@ -414,10 +413,12 @@ def after_own_turns(page: list, before: str | None, sent: list) -> list | None:
         rest = page[ids.index(before) + 1 :]
     else:
         return None
+    if None in sent:
+        return None
+    if all(message.role != "user" for message in rest):
+        return rest
     position = 0
     for text in sent:
-        if text is None:
-            return None
         if position >= len(rest):
             # The last turns left nothing (the backend refused the message).
             break

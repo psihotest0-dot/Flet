@@ -187,6 +187,7 @@ CASES = [
         "before",
         lambda c, d: c.get_messages(SESSION, limit=101, before=ID),
     ),
+    case("get_recent_messages", "plain", lambda c, d: c.get_recent_messages(50)),
     case("list_telegram_sessions", "plain", lambda c, d: c.list_telegram_sessions()),
     case("list_memories", "all", lambda c, d: c.list_memories()),
     case("list_memories", "active", lambda c, d: c.list_memories("active")),

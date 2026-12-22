@@ -8,7 +8,7 @@ the backend wrote in the conversation is drawn (``_draw_report``). Only a task o
 "докъде стигна?" and "спри".
 
 It is a part of ``ChatView``: it works on ``api_client``, ``session_id``, ``page_ref``,
-``task_bar`` and ``_task_watch``, and calls ``refresh_paired_chat`` and ``load_history``.
+``task_bar`` and ``_task_watch``, and calls ``refresh_open_chat`` and ``load_history``.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ class ChatTaskMixin:
         if self._is_streaming or self._unseen_turns is not None:
             await self.load_history()
         else:
-            await self.refresh_paired_chat()
+            await self.refresh_open_chat()
 
     def _show_task(self, plan: TaskPlan | None) -> None:
         self.task_bar.visible = plan is not None

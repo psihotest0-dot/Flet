@@ -2,8 +2,9 @@
 
 ``ChatDraftsMixin`` is the part of ``ChatView`` that takes the text of the message field
 away when another chat is opened and gives it back when the person returns. The list of
-the chats marks the ones that have something begun. The draft of the open chat is the
-field itself, so ``_drafts`` only holds the ones of the others.
+the chats marks the ones that have something begun (and the ones with something new,
+``views.chat_news``: one place makes the options of the list). The draft of the open
+chat is the field itself, so ``_drafts`` only holds the ones of the others.
 
 The drafts live as long as the window: they are not written into ``settings.json``, which
 holds the only key to the conversations and is no place for texts.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from views.chat_news import NEWS_ICON
 from views.ui_utils import safe_update
 
 # Beside the name of a chat with a message that was begun, in the open list.
@@ -29,7 +31,7 @@ class ChatDraftsMixin:
         """Leave what is typed with the open chat and take out what ``session_id`` has."""
         self._keep_draft(self.session_id, self.input_field.value or "")
         self._set_input(self._drafts.pop(session_id, ""))
-        self._mark_drafts()
+        self._mark_chats()
 
     def _keep_draft(self, session_id: str, text: str) -> None:
         """Remember ``text`` as the draft of a chat; blanks are no draft."""
@@ -61,10 +63,10 @@ class ChatDraftsMixin:
             safe_update(self, self.input_field)
         else:
             self._keep_draft(session_id, text)
-            self._mark_drafts()
+            self._mark_chats()
 
-    def _mark_drafts(self) -> None:
-        """Show in the list which chats have a message that was begun.
+    def _mark_chats(self) -> None:
+        """Show in the list which chats have something new or a message that was begun.
 
         The options are made anew: Flet freezes one that took the place of another with
         the same key, and a frozen control raises when it is changed.
@@ -73,6 +75,7 @@ class ChatDraftsMixin:
             ft.DropdownOption(
                 key=option.key,
                 text=option.text,
+                leading_icon=NEWS_ICON if option.key in self._seen.unread else None,
                 trailing_icon=DRAFT_ICON if option.key in self._drafts else None,
             )
             for option in self.session_dropdown.options

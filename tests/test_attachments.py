@@ -288,13 +288,13 @@ def test_did_mount_reads_the_files_before_the_history(mock_page, mock_api_client
     v.did_mount()
 
     calls = [c.args[0] for c in mock_page.run_task.call_args_list]
-    # The Telegram chats, the poll of an open one and the look for a task of the server
+    # The Telegram chats, the watch of all the chats and the look for a task of the server
     # (views.chat_task) come before, the pinned book (views.chat_book) after the files,
     # the history is last.
     assert calls[-3:] == [v.load_attachments, v.load_book, v.load_history], (
         "the history is what the view waits for, so it is last"
     )
-    assert calls[:-3] == [v.load_paired_sessions, v._poll_paired, v._watch_task]
+    assert calls[:-3] == [v.load_paired_sessions, v._watch_news, v._watch_task]
 
 
 @pytest.mark.asyncio

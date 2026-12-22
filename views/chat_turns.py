@@ -479,6 +479,8 @@ class ChatTurnsMixin:
         if question is not None and (before.content or "") != question:
             return
         chat_message.set_message_id(answer.id)
+        if question is None:
+            self._know_regenerated(answer.id)
 
     async def regenerate_last(self, *_args):
         """ "Опитай отново" under the last answer: write it again.

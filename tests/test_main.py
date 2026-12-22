@@ -812,18 +812,44 @@ def test_each_tab_has_its_label_its_view_and_its_reload(
     assert tab_view(tabs, label) is view
 
 
-def test_an_open_telegram_conversation_is_watched_only_while_the_chat_tab_is_open(
+def test_the_chat_knows_whether_its_tab_is_the_open_one(
     start_app,
 ):
     tabs = start_app()
     chat = tab_view(tabs, "Чат")
-    assert chat._paired_active is True, "the chat tab is the one that opens first"
+    assert chat._tab_active is True, "the chat tab is the one that opens first"
 
     select_tab(tabs, "Памет")
-    assert chat._paired_active is False
+    assert chat._tab_active is False
 
     select_tab(tabs, "Чат")
-    assert chat._paired_active is True
+    assert chat._tab_active is True
+
+
+def test_new_messages_in_the_chats_are_a_badge_of_the_menu(start_app):
+    tabs = start_app()
+    chat = tab_view(tabs, "Чат")
+
+    chat.on_unread(2)
+    badge = menu_of(tabs).badges["Чат"]
+    assert (badge.count, badge.hint, badge.urgent) == (2, "нови съобщения: 2", False)
+
+    chat.on_unread(0)
+    assert "Чат" not in menu_of(tabs).badges
+
+
+def test_a_message_of_lili_blinks_the_taskbar_and_reads_the_badges(
+    start_app, monkeypatch
+):
+    blinked, asked = [], []
+    monkeypatch.setattr(main_module.attention, "flash_taskbar", blinked.append)
+    monkeypatch.setattr(main_module.BadgeWatch, "ask", lambda self: asked.append(self))
+    chat = tab_view(start_app(), "Чат")
+
+    chat.on_message()
+
+    assert blinked == ["AI Agent Client"]
+    assert len(asked) == 1
 
 
 def test_returning_to_the_chat_tab_stops_the_pollers_of_the_other_tabs(

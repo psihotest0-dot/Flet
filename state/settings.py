@@ -328,7 +328,7 @@ def _remember_good_copy(settings: Settings) -> None:
             return
     except OSError, ValueError:
         pass  # missing or unreadable: write it anew
-    if not _write_atomically(backup, text):
+    if not write_atomically(backup, text):
         logger.warning("Could not refresh %s.", backup.name)
 
 
@@ -441,7 +441,7 @@ def load_settings() -> Settings:
     return settings
 
 
-def _write_atomically(path: Path, text: str) -> bool:
+def write_atomically(path: Path, text: str) -> bool:
     """Replace ``path`` with ``text`` so that a crash leaves the old or the new file.
 
     The text goes to a temporary file with a unique name next to ``path`` and is
@@ -474,10 +474,10 @@ def _write_atomically(path: Path, text: str) -> bool:
 
 
 def save_settings(settings: Settings) -> bool:
-    """Save settings to the local JSON file (see :func:`_write_atomically`)."""
+    """Save settings to the local JSON file (see :func:`write_atomically`)."""
     try:
         text = settings.model_dump_json(indent=4)
     except ValueError as e:
         logger.error("Failed to save settings to file: %s", e)
         return False
-    return _write_atomically(SETTINGS_FILE, text)
+    return write_atomically(SETTINGS_FILE, text)

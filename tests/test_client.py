@@ -884,6 +884,27 @@ async def test_get_messages_asks_for_the_ones_before_a_message(client):
 
 @respx.mock
 @pytest.mark.asyncio
+async def test_get_recent_messages_asks_for_no_conversation_in_particular(client):
+    route = respx.get("http://localhost:8080/messages").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": "m1", "role": "assistant", "content": "a", "session_id": "s-1"},
+                {"id": "m2", "role": "assistant", "content": "b", "session_id": "s-2"},
+            ],
+        )
+    )
+
+    result = await client.get_recent_messages(2)
+
+    params = route.calls.last.request.url.params
+    assert params["limit"] == "2"
+    assert "session_id" not in params
+    assert [m.session_id for m in result] == ["s-1", "s-2"]
+
+
+@respx.mock
+@pytest.mark.asyncio
 async def test_get_messages_before_an_unknown_message_is_a_404(client):
     respx.get("http://localhost:8080/messages").mock(
         return_value=httpx.Response(404, text="message not found")

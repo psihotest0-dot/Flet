@@ -25,8 +25,6 @@ from views.chat_paired import (
     OLDER_ANCHOR_KEY,
     OLDER_BUTTON_TEXT,
     OLDER_HINT,
-    PAIRED_POLL_INTERVAL,
-    PAIRED_POLL_MAX_INTERVAL,
     WHOLE_LIST_EXTENT,
     after_own_turns,
 )
@@ -207,10 +205,10 @@ def test_the_view_asks_for_the_telegram_chats_and_starts_watching_when_it_is_mou
 
     calls = [c.args[0] for c in mock_page.run_task.call_args_list]
     assert view.load_paired_sessions in calls
-    assert view._poll_paired in calls
+    assert view._watch_news in calls
     assert calls[-1] == view.load_history, "the history stays the last"
     view.will_unmount()
-    assert view._paired_task is None
+    assert view._news_task is None
 
 
 # ================================================================ "waits" on the wheel
@@ -605,35 +603,13 @@ async def test_a_message_can_be_added_at_a_place(mock_page, api):
 
 
 # ============================================================ what arrives from Telegram
-@pytest.mark.parametrize(
-    ("change", "wanted"),
-    [
-        ({}, True),
-        ({"_paired_active": False}, False),
-        ({"session_id": CHAT_1}, False),
-        ({"_is_streaming": True}, False),
-        ({"_load_task": MagicMock(done=lambda: False)}, False),
-        ({"_load_task": MagicMock(done=lambda: True)}, True),
-    ],
-    ids=["open", "other-tab", "ordinary-chat", "answering", "loading", "loaded"],
-)
-def test_an_open_telegram_conversation_is_looked_at_only_when_it_is_quiet(
-    mock_page, api, change, wanted
-):
-    view = make_tg_view(mock_page, api)
-    for name, value in change.items():
-        setattr(view, name, value)
-
-    assert view._paired_wanted() is wanted
-
-
 @pytest.mark.asyncio
 async def test_the_first_look_only_learns_where_the_conversation_stands(mock_page, api):
     view = make_tg_view(mock_page, api)
     view._tail_id = None
     api.get_messages = AsyncMock(return_value=msgs(7, 7))
 
-    drawn = await view.refresh_paired_chat()
+    drawn = await view.refresh_open_chat()
 
     assert drawn is False
     assert view._tail_id == "m7"
@@ -647,7 +623,7 @@ async def test_when_nothing_is_new_one_small_request_is_all_it_costs(mock_page, 
     await load(view, api, msgs(1, 4))
     api.get_messages = AsyncMock(return_value=msgs(4, 4))
 
-    drawn = await view.refresh_paired_chat()
+    drawn = await view.refresh_open_chat()
 
     assert drawn is False
     api.get_messages.assert_awaited_once_with(TG, limit=1)
@@ -665,7 +641,7 @@ async def test_what_came_from_telegram_is_added_at_the_end_and_only_that(
     api.get_messages = AsyncMock(side_effect=calls)
 
     with mounted(ChatView):
-        drawn = await view.refresh_paired_chat()
+        drawn = await view.refresh_open_chat()
 
     assert drawn is True
     assert texts(view) == [f"text {n}" for n in range(1, 7)]
@@ -688,7 +664,7 @@ async def test_a_question_that_has_no_answer_yet_leaves_no_retry_button(mock_pag
     api.get_messages = AsyncMock(side_effect=[msgs(5, 5), msgs(1, 5)])
 
     with mounted(ChatView):
-        await view.refresh_paired_chat()
+        await view.refresh_open_chat()
 
     assert texts(view)[-1] == "text 5"
     assert view._last_assistant_msg is None
@@ -703,7 +679,7 @@ async def test_if_the_known_message_is_gone_the_conversation_is_read_again(
     api.get_messages = AsyncMock(side_effect=[msgs(50, 50), msgs(40, 50)])
     view.load_history = AsyncMock()
 
-    drawn = await view.refresh_paired_chat()
+    drawn = await view.refresh_open_chat()
 
     assert drawn is True
     view.load_history.assert_awaited_once()
@@ -717,7 +693,7 @@ async def test_the_first_message_of_an_empty_conversation_shows(mock_page, api):
     api.get_messages = AsyncMock(side_effect=[msgs(1, 1), msgs(1, 1)])
     view.load_history = AsyncMock()
 
-    drawn = await view.refresh_paired_chat()
+    drawn = await view.refresh_open_chat()
 
     assert drawn is True
     view.load_history.assert_awaited_once()
@@ -732,7 +708,7 @@ async def test_nothing_is_done_without_a_message_to_compare(mock_page, api, late
     view._tail_id = "m1"
     api.get_messages = AsyncMock(return_value=latest)
 
-    assert await view.refresh_paired_chat() is False
+    assert await view.refresh_open_chat() is False
     assert view._tail_id == "m1"
 
 
@@ -747,7 +723,7 @@ async def test_a_look_that_meets_an_answer_of_the_app_draws_nothing(mock_page, a
 
     api.get_messages = AsyncMock(side_effect=the_app_starts_answering)
 
-    assert await view.refresh_paired_chat() is False
+    assert await view.refresh_open_chat() is False
     assert len(view.chat_list.controls) == 4
 
 
@@ -762,7 +738,7 @@ async def test_a_look_at_a_chat_that_was_left_draws_nothing(mock_page, api):
 
     api.get_messages = AsyncMock(side_effect=another_chat_opened)
 
-    assert await view.refresh_paired_chat() is False
+    assert await view.refresh_open_chat() is False
     assert view._tail_id == "m4"
 
 
@@ -809,7 +785,7 @@ async def test_after_a_turn_of_the_app_its_own_messages_are_not_drawn_a_second_t
         assert await view._learn_tail() is False
     assert view._tail_id == "m4"
 
-    assert await view.refresh_paired_chat() is False
+    assert await view.refresh_open_chat() is False
     assert texts(view) == ["text 1", "text 2", "asked here", "answered here"]
 
 
@@ -837,7 +813,7 @@ async def test_what_telegram_wrote_right_after_a_turn_of_the_app_is_drawn(
 
     assert texts(view)[-3:] == ["asked here", "answered here", "from telegram"]
     assert view._tail_id == "m5"
-    assert await view.refresh_paired_chat() is False, "nothing is drawn twice"
+    assert await view.refresh_open_chat() is False, "nothing is drawn twice"
     assert len(texts(view)) == 5
 
 
@@ -861,7 +837,7 @@ async def test_a_look_before_the_end_was_learned_recognises_the_turn_too(
     )
 
     with mounted(ChatView):
-        assert await view.refresh_paired_chat() is True
+        assert await view.refresh_open_chat() is True
 
     assert texts(view)[-1] == "from telegram"
     assert view._tail_id == "m5"
@@ -1004,7 +980,15 @@ async def test_a_history_drawn_again_forgets_the_turns(mock_page, api):
             None,
         ),
         ([said("m1", "user", "hi")], None, ["hi"], None),
-        ([said("m1", "assistant", "hi")], EMPTY_TAIL, ["hi"], None),
+        # The backend never got the question; what is there it wrote by itself.
+        ([said("m1", "assistant", "hi")], EMPTY_TAIL, ["hi"], ["m1"]),
+        ([said("m1", "assistant", "hi")], EMPTY_TAIL, ["hi", None], None),
+        (
+            [said("m1", "assistant", "hi"), said("m2", "user", "hi")],
+            EMPTY_TAIL,
+            ["hi"],
+            None,
+        ),
     ],
     ids=[
         "empty",
@@ -1012,7 +996,9 @@ async def test_a_history_drawn_again_forgets_the_turns(mock_page, api):
         "stopped-then-telegram",
         "two-answers",
         "end-unknown",
-        "not-a-question",
+        "not-stored-and-a-reminder",
+        "regenerated",
+        "reminder-before-the-question",
     ],
 )
 def test_after_own_turns(page, before, sent, new):
@@ -1077,103 +1063,6 @@ async def test_sending_and_regenerating_forget_the_end(mock_page, api):
 async def _stream(*events):
     for event in events:
         yield event
-
-
-# ------------------------------------------------------------------- the poll itself
-class StopAfter:
-    """An ``asyncio.sleep`` that records its delays and ends the loop after ``count``."""
-
-    def __init__(self, count: int):
-        self.count = count
-        self.delays: list[float] = []
-
-    async def __call__(self, delay):
-        self.delays.append(delay)
-        if len(self.delays) >= self.count:
-            raise asyncio.CancelledError
-
-
-@pytest.mark.asyncio
-async def test_the_poll_waits_longer_after_a_failure_and_goes_back_after_a_success(
-    mock_page, api, caplog
-):
-    view = make_tg_view(mock_page, api)
-    view.refresh_paired_chat = AsyncMock(
-        side_effect=[RuntimeError("down"), httpx.ConnectError("down"), False]
-    )
-    sleeper = StopAfter(4)
-
-    with (
-        patch("views.chat_paired.asyncio.sleep", sleeper),
-        caplog.at_level("WARNING"),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await view._poll_paired()
-
-    assert sleeper.delays == [
-        PAIRED_POLL_INTERVAL,
-        PAIRED_POLL_INTERVAL * 2,
-        PAIRED_POLL_INTERVAL * 4,
-        PAIRED_POLL_INTERVAL,
-    ]
-    warnings = [r for r in caplog.records if "Telegram conversation" in r.getMessage()]
-    assert len(warnings) == 1, "one line when it starts to fail, not one per try"
-
-
-@pytest.mark.asyncio
-async def test_the_pause_after_failures_has_a_ceiling(mock_page, api):
-    view = make_tg_view(mock_page, api)
-    view.refresh_paired_chat = AsyncMock(side_effect=RuntimeError("down"))
-    sleeper = StopAfter(8)
-
-    with (
-        patch("views.chat_paired.asyncio.sleep", sleeper),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await view._poll_paired()
-
-    assert max(sleeper.delays) == PAIRED_POLL_MAX_INTERVAL
-    assert sleeper.delays[-1] == PAIRED_POLL_MAX_INTERVAL
-
-
-@pytest.mark.asyncio
-async def test_the_poll_does_not_look_while_it_is_not_wanted(mock_page, api):
-    view = make_tg_view(mock_page, api)
-    view._paired_active = False
-    view.refresh_paired_chat = AsyncMock()
-    sleeper = StopAfter(3)
-
-    with (
-        patch("views.chat_paired.asyncio.sleep", sleeper),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await view._poll_paired()
-
-    view.refresh_paired_chat.assert_not_awaited()
-    assert sleeper.delays == [PAIRED_POLL_INTERVAL] * 3
-
-
-def test_the_poll_starts_once_and_stops(mock_page, api):
-    view = make_tg_view(mock_page, api)
-
-    view._start_paired_poll()
-    view._start_paired_poll()
-
-    mock_page.run_task.assert_called_once_with(view._poll_paired)
-    task = view._paired_task
-    view._stop_paired_poll()
-    task.cancel.assert_called_once()
-    assert view._paired_task is None
-    view._stop_paired_poll()  # harmless twice
-
-
-def test_set_active_says_whether_the_tab_is_the_visible_one(mock_page, api):
-    view = make_tg_view(mock_page, api)
-
-    view.set_active(False)
-    assert view._paired_active is False
-    view.set_active(True)
-    assert view._paired_active is True
 
 
 # ----------------------------------------------------------------- switching chats

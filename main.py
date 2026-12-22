@@ -29,8 +29,8 @@ from state.settings import (
     load_settings,
     save_settings,
 )
+from views import attention, power, theme
 from views import badges as menu_badges
-from views import power, theme
 from views.badges import BadgeWatch
 from views.bills import BillsView
 from views.chat import ChatView
@@ -92,7 +92,7 @@ class TabSpec:
 # one entry, so a tab moved in this list keeps all three; three tables by index did
 # not. The chat stays first: the start and its keyboard shortcuts use index 0.
 TABS = (
-    TabSpec("Чат", ft.Icons.CHAT_BUBBLE_OUTLINE, DAILY, None),
+    TabSpec(menu_badges.CHAT, ft.Icons.CHAT_BUBBLE_OUTLINE, DAILY, None),
     TabSpec(menu_badges.BILLS, ft.Icons.RECEIPT_LONG, DAILY, BillsView, "refresh"),
     TabSpec(menu_badges.REMINDERS, ft.Icons.ALARM, DAILY, RemindersView, "refresh"),
     TabSpec(
@@ -272,10 +272,29 @@ def main(page: ft.Page):
         """
         logger.info("Active chat session changed to %s", short_id(session_id))
 
+    def show_unread(count: int) -> None:
+        menu.set_badge(menu_badges.CHAT, menu_badges.chat_badge(count))
+
+    def on_chat_message() -> None:
+        """Lili wrote something: an answer, a reminder, a report.
+
+        Whoever works in another window sees the button on the taskbar. What she did
+        meanwhile (a reminder went to its next day) is in the badges.
+        """
+        badge_watch.ask()
+        attention.flash_taskbar(page.title)
+
     # The chat tab is built at once, before the handlers that use it (the
     # settings and the theme); the others on their first visit.
     chat_view = ChatView(
-        page, api_client, on_session_changed=on_chat_session_changed, settings=settings
+        page,
+        api_client,
+        on_session_changed=on_chat_session_changed,
+        settings=settings,
+        on_unread=show_unread,
+        on_message=on_chat_message,
+        # Not known yet (the first probe has not answered) is worth a try.
+        online=lambda: healthy is not False,
     )
     # index -> view; tabs are created on first activation (see ensure_view below).
     views: dict[int, ft.Control] = {0: chat_view}
@@ -682,8 +701,8 @@ def main(page: ft.Page):
             reload_tab(index)
         for polled_index, polled_view in views.items():
             if isinstance(polled_view, (ChatView, FilesView, OracleView)):
-                # Poll file statuses, the bot's journal and an open Telegram
-                # conversation only while their tab is the visible one.
+                # File statuses and the bot's journal are polled only while their tab is
+                # the visible one; the chat learns whether what comes to it is seen.
                 polled_view.set_active(polled_index == index)
 
     def fit_menu(e: ft.PageResizeEvent) -> None:

@@ -84,7 +84,7 @@ async def test_the_bar_shows_the_task_and_the_report_is_drawn_at_the_end(
     seed()
     monkeypatch.setattr(chat_task, "TASK_POLL_INTERVAL", 0)
     view = make_view(mock_page, mock_api_client)
-    view.refresh_paired_chat = AsyncMock(return_value=True)
+    view.refresh_open_chat = AsyncMock(return_value=True)
     view._learn_tail = AsyncMock()
     seen = []
     plans = iter(
@@ -106,7 +106,7 @@ async def test_the_bar_shows_the_task_and_the_report_is_drawn_at_the_end(
     assert mock_api_client.get_task_plan.await_count == 3
     assert seen == [False, True, True], "shown while it goes on"
     assert not view.task_bar.visible, "gone at the end"
-    view.refresh_paired_chat.assert_awaited_once()
+    view.refresh_open_chat.assert_awaited_once()
     view._learn_tail.assert_awaited_once()
 
 
@@ -121,11 +121,11 @@ async def test_nothing_is_shown_without_a_task_of_the_server(
 ):
     seed()
     view = make_view(mock_page, mock_api_client)
-    view.refresh_paired_chat = AsyncMock()
+    view.refresh_open_chat = AsyncMock()
     mock_api_client.get_task_plan = AsyncMock(return_value=found)
     await view._watch_task(CHAT_1)
     assert not view.task_bar.visible
-    view.refresh_paired_chat.assert_not_awaited()
+    view.refresh_open_chat.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -144,7 +144,7 @@ async def test_reads_that_fail_while_the_task_goes_on_keep_the_bar(
     seed()
     monkeypatch.setattr(chat_task, "TASK_POLL_INTERVAL", 0)
     view = make_view(mock_page, mock_api_client)
-    view.refresh_paired_chat = AsyncMock(return_value=True)
+    view.refresh_open_chat = AsyncMock(return_value=True)
     view._learn_tail = AsyncMock()
     seen = []
     answers = iter(
@@ -171,7 +171,7 @@ async def test_reads_that_fail_while_the_task_goes_on_keep_the_bar(
     assert mock_api_client.get_task_plan.await_count == 5, "the watch went on"
     assert seen == [False, True, True, True, True], "the bar stayed while it failed"
     assert not view.task_bar.visible, "gone at the end"
-    view.refresh_paired_chat.assert_awaited_once()
+    view.refresh_open_chat.assert_awaited_once()
     warnings = [
         r for r in caplog.records if "task of the conversation" in r.getMessage()
     ]

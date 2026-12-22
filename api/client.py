@@ -528,6 +528,15 @@ class APIClient:
         response = await self._get("/messages", params=params)
         return [Message(**item) for item in response.json()]
 
+    async def get_recent_messages(self, limit: int) -> list[Message]:
+        """The newest messages of the user in all conversations together, oldest first.
+
+        Each says which conversation it is of (``session_id``): the open ones, the ones
+        shared with Telegram, and the archived ones too.
+        """
+        response = await self._get("/messages", params={"limit": limit})
+        return [Message(**item) for item in response.json()]
+
     async def list_telegram_sessions(self) -> list[TelegramSession]:
         """The Telegram conversations of the user (``tg-<chat id>``), possibly none.
 
