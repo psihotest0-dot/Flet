@@ -176,9 +176,12 @@ def _object_problems(schema: dict, value: dict, where: str, strict: bool) -> lis
         if name not in value
     ]
     properties = schema.get("properties", {})
+    others = schema.get("additionalProperties")
     for name, item in value.items():
         if name in properties:
             found += problems(properties[name], item, f"{where}.{name}", strict=strict)
+        elif isinstance(others, dict):
+            found += problems(others, item, f"{where}.{name}", strict=strict)
         elif strict and properties:
             found.append(f"{where}.{name}: the contract has no such property")
     return found
@@ -309,9 +312,12 @@ def _object_strategy(
 ) -> st.SearchStrategy[dict]:
     properties = schema.get("properties")
     if not properties:
+        # ``additionalProperties`` with a schema says what the values are.
+        values = schema.get("additionalProperties")
+        anything = st.one_of(st.integers(-9, 9), st.text(max_size=5), st.booleans())
         return st.dictionaries(
             st.text(max_size=5),
-            st.one_of(st.integers(-9, 9), st.text(max_size=5), st.booleans()),
+            instances(values, also_required) if isinstance(values, dict) else anything,
             max_size=3,
         )
     required = set(schema.get("required", [])) | extra

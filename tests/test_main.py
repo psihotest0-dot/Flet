@@ -24,6 +24,7 @@ from views import theme
 from views.bills import BillsView
 from views.diary import DiaryView
 from views.files import FilesView
+from views.maps import MapsView
 from views.memory import MemoryView
 from views.oracle import OracleView
 from views.reminders import RemindersView
@@ -846,6 +847,7 @@ def test_memory_tab_reloads_each_time_it_is_opened_again(start_app, mock_page):
     [
         ("Памет", MemoryView, "refresh"),
         ("Файлове", FilesView, "initial_load"),
+        ("Карти", MapsView, "refresh"),
         ("Бот", OracleView, "refresh"),
         ("Файлове на Лили", UserFilesView, "refresh"),
         ("Дневникът на Лили", DiaryView, "refresh"),

@@ -2,8 +2,8 @@
 
 The backend keeps a passport of each answer - names and numbers, no text. The words of
 a step come from it, so a step added there shows here with nothing to change; what is
-known by hand is only how a state and a result look. The functions over
-``AnswerWayDialog`` are pure: they turn the numbers into sentences.
+known by hand is only how a state and a result look. The functions over ``WayMap`` are
+pure: they turn the numbers into sentences.
 """
 
 from __future__ import annotations
@@ -163,11 +163,14 @@ def round_text(number: int, asked: WayRound, names: dict[str, str]) -> str:
     return f"{number}. {', '.join(pieces)}"
 
 
-class AnswerWayDialog:
-    """The dialog with the whole map; a switch leaves only the steps that took part."""
+class WayMap(ft.Column):
+    """The whole map of an answer; a switch leaves only the steps that took part.
 
-    def __init__(self, page: ft.Page | None, way: AnswerWay):
-        self.page_ref = page
+    The dialog of the chat and the tab "Карти" show it.
+    """
+
+    def __init__(self, way: AnswerWay, **column):
+        super().__init__(scroll=ft.ScrollMode.AUTO, spacing=8, **column)
         self.way = way
         self.only_used = ft.Switch(
             label=ONLY_USED_LABEL, value=False, on_change=self._on_switch
@@ -178,34 +181,15 @@ class AnswerWayDialog:
             for line in (time_line(way), writer_line(way), facts_line(way))
             if line
         ]
-        self.dialog = ft.AlertDialog(
-            title=ft.Text(WAY_TITLE),
-            content=ft.Column(
-                [
-                    *head,
-                    ft.Text(count_line(way), color=theme.MUTED),
-                    self.only_used,
-                    self.steps,
-                    *self._work(),
-                    ft.Text(
-                        version_line(way), size=11, color=theme.MUTED, selectable=True
-                    ),
-                ],
-                scroll=ft.ScrollMode.AUTO,
-                height=520,
-                width=620,
-                spacing=8,
-            ),
-            actions=[
-                ft.TextButton("Затвори", on_click=lambda e: close_dialog(self.dialog))
-            ],
-            actions_alignment=ft.MainAxisAlignment.END,
-        )
+        self.controls = [
+            *head,
+            ft.Text(count_line(way), color=theme.MUTED),
+            self.only_used,
+            self.steps,
+            *self._work(),
+            ft.Text(version_line(way), size=11, color=theme.MUTED, selectable=True),
+        ]
         self._draw_steps()
-
-    def open(self) -> None:
-        """Show the dialog on the page."""
-        open_dialog(self.page_ref, self.dialog)
 
     def _work(self) -> list[ft.Control]:
         """The calls of tools and the requests to the model, each under its heading."""
@@ -239,7 +223,27 @@ class AnswerWayDialog:
 
     def _on_switch(self, e) -> None:
         self._draw_steps()
-        safe_update(self.dialog, self.steps)
+        safe_update(self, self.steps)
+
+
+class AnswerWayDialog:
+    """The dialog with the map of one answer, over the chat."""
+
+    def __init__(self, page: ft.Page | None, way: AnswerWay):
+        self.page_ref = page
+        self.map = WayMap(way, height=520, width=620)
+        self.dialog = ft.AlertDialog(
+            title=ft.Text(WAY_TITLE),
+            content=self.map,
+            actions=[
+                ft.TextButton("Затвори", on_click=lambda e: close_dialog(self.dialog))
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+
+    def open(self) -> None:
+        """Show the dialog on the page."""
+        open_dialog(self.page_ref, self.dialog)
 
 
 def _heading(text: str) -> ft.Text:

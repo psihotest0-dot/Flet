@@ -52,9 +52,12 @@ from api.models import (
     TaskPlan,
     TelegramSession,
     TelegramSessionList,
+    ToolMap,
     UploadResult,
     UserFile,
     UserFileList,
+    WayLine,
+    WayList,
 )
 from api.stream import StreamEvent, parse_frame
 
@@ -596,6 +599,28 @@ class APIClient:
         """
         response = await self._get(f"/messages/{message_id}/way")
         return AnswerWay(**response.json())
+
+    async def get_tool_map(self, days: int | None = None) -> ToolMap:
+        """The map of everything Lili works with, with its counts (P182).
+
+        ``days`` counts only the last so many days; ``None`` counts everything.
+        """
+        params = {"days": days} if days else None
+        response = await self._get("/ways/map", params=params)
+        return ToolMap(**response.json())
+
+    async def list_ways(
+        self, kind: str | None = None, entry_id: str | None = None, limit: int = 50
+    ) -> list[WayLine]:
+        """The newest answers that have a passport, the newest first (P182).
+
+        With ``kind`` and ``entry_id`` (an entry of the map) only its answers.
+        """
+        params: dict[str, Any] = {"limit": limit}
+        if kind and entry_id:
+            params |= {"kind": kind, "id": entry_id}
+        response = await self._get("/ways", params=params)
+        return WayList(**response.json()).answers
 
     async def delete_memory(self, memory_id: str) -> None:
         """Delete a memory by its ID."""

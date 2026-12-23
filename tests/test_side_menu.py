@@ -189,11 +189,12 @@ def test_the_window_has_every_tab_in_the_order_of_the_groups(start_app):
         "Памет",
         "Дневникът на Лили",
         "Файлове на Лили",
+        "Карти",
         "Бот",
         "Състояние",
     ]
     groups = [entry.group for entry in menu_of(app).entries]
-    assert groups == [DAILY] * 4 + [LILI] * 3 + [ADVANCED] * 4
+    assert groups == [DAILY] * 4 + [LILI] * 3 + [ADVANCED] * 5
 
 
 def test_one_tab_is_visible_and_the_menu_marks_it(start_app):

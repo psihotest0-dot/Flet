@@ -38,6 +38,7 @@ from views.chat import ChatView
 from views.diary import DiaryView
 from views.files import FilesView
 from views.look_dialog import LookDialog
+from views.maps import MapsView
 from views.memory import MemoryView
 from views.oracle import OracleView
 from views.read_tab import ReadTab
@@ -102,6 +103,7 @@ TABS = (
     TabSpec(menu_badges.MEMORY, ft.Icons.PSYCHOLOGY, LILI, MemoryView, "refresh"),
     TabSpec("Дневникът на Лили", ft.Icons.MENU_BOOK, LILI, DiaryView, "refresh"),
     TabSpec(menu_badges.LILI_FILES, ft.Icons.EDIT_NOTE, LILI, UserFilesView, "refresh"),
+    TabSpec("Карти", ft.Icons.MAP_OUTLINED, ADVANCED, MapsView, "refresh"),
     TabSpec("Бот", ft.Icons.SMART_TOY_OUTLINED, ADVANCED, OracleView, "refresh"),
     TabSpec(
         menu_badges.STATUS,

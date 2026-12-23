@@ -219,7 +219,7 @@ def test_the_map_shows_every_step_also_those_that_did_nothing(mock_page):
     shown.open()
 
     mock_page.show_dialog.assert_called_once_with(shown.dialog)
-    assert texts(shown.steps) == [
+    assert texts(shown.map.steps) == [
         "Какво знае",
         "Спомени",
         "нямаше работа",
@@ -233,8 +233,8 @@ def test_the_map_shows_every_step_also_those_that_did_nothing(mock_page):
         "не успя",
     ]
     whole = texts(shown.dialog.content)
-    assert count_line(shown.way) == "Включиха се 2 от 5 стъпки."
-    assert count_line(shown.way) in whole
+    assert count_line(shown.map.way) == "Включиха се 2 от 5 стъпки."
+    assert count_line(shown.map.way) in whole
     assert "търсене в интернет – 1,2 сек" in whole
     assert "2. 2,8 сек, прочете 3667 токена, написа 68" in whole
     # An empty line is not drawn (this answer has no facts).
@@ -244,24 +244,24 @@ def test_the_map_shows_every_step_also_those_that_did_nothing(mock_page):
 def test_the_switch_leaves_the_steps_that_took_part(mock_page):
     shown = AnswerWayDialog(mock_page, way())
 
-    shown.only_used.value = True
-    shown.only_used.on_change(None)
-    assert texts(shown.steps) == [
+    shown.map.only_used.value = True
+    shown.map.only_used.on_change(None)
+    assert texts(shown.map.steps) == [
         "Моделът пише",
         "Кодът задължава инструмент: търсене в интернет",
         "Подреждане",
         "не успя",
     ]
 
-    shown.only_used.value = False
-    shown.only_used.on_change(None)
-    assert "Спомени" in texts(shown.steps)
+    shown.map.only_used.value = False
+    shown.map.only_used.on_change(None)
+    assert "Спомени" in texts(shown.map.steps)
 
 
 def test_a_step_that_took_part_stands_out(mock_page):
     rows = [
         control
-        for control in AnswerWayDialog(mock_page, way()).steps.controls
+        for control in AnswerWayDialog(mock_page, way()).map.steps.controls
         if isinstance(control, ft.Row)
     ]
     colors = {texts(row)[0]: row.controls[1].color for row in rows}

@@ -131,6 +131,68 @@ class AnswerWay(BaseModel):
     whole_ms: int
 
 
+class MapEntry(BaseModel):
+    """One thing Lili works with: a tool, an answer of the code, a step or a job.
+
+    ``state`` is what the review of the tools says (``works``, ``weak`` with ``left``,
+    ``unmeasured``), ``results`` how it ended and how many times: the results of a tool
+    (``WayTool.result``) or the states of a step (``WayStep.state``).
+    """
+
+    kind: str
+    id: str
+    title: str
+    part: str | None = None
+    on: bool
+    road: str | None = None
+    state: str
+    measured: str | None = None
+    score: str | None = None
+    found: str | None = None
+    left: str | None = None
+    used: int
+    forced: int | None = None
+    last: datetime | None = None
+    results: dict[str, int] | None = None
+    mean_ms: int | None = None
+
+
+class MapGroup(BaseModel):
+    """A part of the map of the tools."""
+
+    id: str
+    title: str
+    about: str
+    entries: list[MapEntry]
+
+
+class ToolMap(BaseModel):
+    """Everything Lili works with, with its counts (P182, ``GET /ways/map``)."""
+
+    days: int
+    answers: int
+    first: datetime | None = None
+    groups: list[MapGroup]
+
+
+class WayLine(BaseModel):
+    """An answer that has a passport, in the list of ``GET /ways``."""
+
+    message_id: str
+    session_id: str
+    at: datetime
+    question: str
+    code_title: str | None = None
+    tools: list[str] | None = None
+    whole_ms: int
+
+
+class WayList(BaseModel):
+    """The answer of ``GET /ways``: the newest first, possibly none."""
+
+    answers: list[WayLine]
+
+
 class TelegramSession(BaseModel):
     """A Telegram conversation the app can open (``GET /telegram/sessions``).
 

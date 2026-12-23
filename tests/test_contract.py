@@ -59,6 +59,8 @@ from api.models import (
     CodeVersion,
     DiaryEntry,
     IngestedFile,
+    MapEntry,
+    MapGroup,
     Memory,
     Message,
     OracleDecision,
@@ -70,10 +72,13 @@ from api.models import (
     StandingBill,
     TelegramSession,
     TelegramSessionList,
+    ToolMap,
     UserFile,
     UserFileInfo,
     UserFileList,
     WayFact,
+    WayLine,
+    WayList,
     WayPart,
     WayRound,
     WayStep,
@@ -95,6 +100,7 @@ from views.answer_way import STATES, TOOL_RESULTS
 from views.files import CATEGORIES, EMBEDDING_STATES, FINAL_STATUSES
 from views.oracle import MODES, SERVED, STATUS_FAILED, VERDICTS
 from views.proposals import FILE_MODE_HINTS
+from views.tool_map import BAD_ENDS, CODE_KIND, REVIEW, TOOL_KIND
 
 BASE = "http://localhost:8080"
 USER = "123e4567-e89b-12d3-a456-426614174000"
@@ -168,6 +174,10 @@ CASES = [
     case("rate_answer", "up", lambda c, d: c.rate_answer(ID, 1)),
     case("rate_answer", "back", lambda c, d: c.rate_answer(ID, 0)),
     case("get_answer_way", "plain", lambda c, d: c.get_answer_way(ID)),
+    case("get_tool_map", "everything", lambda c, d: c.get_tool_map()),
+    case("get_tool_map", "week", lambda c, d: c.get_tool_map(7)),
+    case("list_ways", "all", lambda c, d: c.list_ways()),
+    case("list_ways", "entry", lambda c, d: c.list_ways("tool", "web_search", 100)),
     case("create_memory", "minimal", lambda c, d: c.create_memory("спомен")),
     case(
         "create_memory",
@@ -391,6 +401,11 @@ PAIRS = [
     (WayStep, "WayStep"),
     (WayRound, "WayRound"),
     (WayTool, "WayTool"),
+    (ToolMap, "ToolMap"),
+    (MapGroup, "MapGroup"),
+    (MapEntry, "MapEntry"),
+    (WayList, "WayList"),
+    (WayLine, "WayLine"),
 ]
 PAIR_IDS = [f"{model.__name__}-{schema}" for model, schema in PAIRS]
 
@@ -521,6 +536,12 @@ def test_the_oracle_tab_knows_every_source_of_a_row_that_did_not_reach_the_model
 def test_the_map_of_an_answer_knows_every_state_and_result():
     assert set(STATES) == set(enum_of("WayStep", "state"))
     assert set(TOOL_RESULTS) == set(enum_of("WayTool", "result"))
+
+
+def test_the_map_of_the_tools_knows_every_state_and_kind():
+    assert set(REVIEW) == set(enum_of("MapEntry", "state"))
+    assert {TOOL_KIND, CODE_KIND} < set(enum_of("MapEntry", "kind"))
+    assert set(BAD_ENDS) <= set(STATES) | set(TOOL_RESULTS)
 
 
 def stated(text: str, pattern: str) -> tuple[int, ...]:
