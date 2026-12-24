@@ -314,7 +314,6 @@ async def test_the_client_sends_the_choice_only_when_there_is_one():
         "session_id": "s",
         "content": "c",
         "queue_events": True,
-        "plan_events": True,
         "noted_events": True,
         "status_events": True,
         "replace_events": True,
@@ -339,7 +338,6 @@ async def test_the_client_sends_the_choice_only_when_there_is_one():
     assert json.loads(regen.calls.last.request.content) == {
         "session_id": "s",
         "queue_events": True,
-        "plan_events": True,
         "noted_events": True,
         "status_events": True,
         "replace_events": True,

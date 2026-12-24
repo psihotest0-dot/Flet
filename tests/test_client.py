@@ -987,7 +987,6 @@ async def test_a_chat_request_asks_to_be_told_that_it_waits(client):
         sent = json.loads(route.calls.last.request.content)
         for ask in (
             "queue_events",
-            "plan_events",
             "noted_events",
             "status_events",
             "replace_events",
@@ -1372,7 +1371,6 @@ def _sse_response(*frames: bytes) -> httpx.Response:
                 "session_id": "s1",
                 "content": "Hi",
                 "queue_events": True,
-                "plan_events": True,
                 "noted_events": True,
                 "status_events": True,
                 "replace_events": True,
@@ -1386,7 +1384,6 @@ def _sse_response(*frames: bytes) -> httpx.Response:
             {
                 "session_id": "s1",
                 "queue_events": True,
-                "plan_events": True,
                 "noted_events": True,
                 "status_events": True,
                 "replace_events": True,

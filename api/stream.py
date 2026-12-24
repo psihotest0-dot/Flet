@@ -9,8 +9,6 @@ into typed events, so that the chat never has to tell a dict from a string:
 * :class:`Proposals` - the writes the assistant asks the user to confirm;
 * :class:`ModelUsed` - who gave the answer (only while a paid model is configured);
 * :class:`Queued` - the request waits for another reply in the same conversation;
-* :class:`Remembered` - the person's memories a planned answer used (only for a request
-  that asked for them, ``plan_events``);
 * :class:`Noted` - the line "📅 Запомних: …" when the message told an event of the person's
   future with its day that was kept (P154; only for a request that asked for it,
   ``noted_events``);
@@ -85,13 +83,6 @@ class Queued:
 
 
 @dataclass(frozen=True)
-class Remembered:
-    """The memories a planned answer used: the start of each, for "Лили си спомни"."""
-
-    items: list[str]
-
-
-@dataclass(frozen=True)
 class Noted:
     """The event of the future the message told and the backend kept, as a line to show."""
 
@@ -124,7 +115,6 @@ StreamEvent = (
     | ModelUsed
     | Working
     | Queued
-    | Remembered
     | Noted
     | Status
     | Replace
@@ -168,19 +158,6 @@ def _model_frame(data: str) -> list[StreamEvent]:
     except json.JSONDecodeError:
         return []
     return [ModelUsed(who)] if isinstance(who, dict) else []
-
-
-def _plan_frame(data: str) -> list[StreamEvent]:
-    # The memories the answer used; a frame this client cannot read is not worth a failure.
-    try:
-        plan = json.loads(data)
-    except json.JSONDecodeError:
-        return []
-    items = plan.get("remembered") if isinstance(plan, dict) else None
-    if not isinstance(items, list):
-        return []
-    remembered = [item for item in items if isinstance(item, str) and item.strip()]
-    return [Remembered(remembered)] if remembered else []
 
 
 def _string_field(data: str, key: str) -> str | None:
@@ -279,8 +256,6 @@ def parse_frame(event: str | None, data: str) -> list[StreamEvent]:
         return _proposals_frame(data)
     if event == "queued":
         return [Queued()]
-    if event == "plan":
-        return _plan_frame(data)
     if event == "noted":
         return _noted_frame(data)
     if event == "status":

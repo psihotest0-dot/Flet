@@ -33,7 +33,6 @@ from api.stream import (
     Noted,
     Proposals,
     Queued,
-    Remembered,
     Replace,
     Sources,
     Status,
@@ -238,9 +237,6 @@ class ChatTurnsMixin:
                             continue
                         case ModelUsed(who):
                             chat_message.set_model(who)
-                            continue
-                        case Remembered(items):
-                            chat_message.set_remembered(items)
                             continue
                         case Noted(text):
                             chat_message.set_noted(text)

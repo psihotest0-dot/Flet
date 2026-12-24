@@ -45,8 +45,6 @@ logger = logging.getLogger(__name__)
 STOPPED_NOTE = (
     "Спряно. Недописаният отговор не се запазва — „Опитай отново“ го пише наново."
 )
-# Before the memories a planned answer used (``remembered`` of the backend).
-REMEMBERED_PREFIX = "Лили си спомни: "
 # The buttons under an answer that waits for "да" or "не" (``event: awaits_yes``, Ф1),
 # and exactly what each sends as the next message: the words the server waits for.
 YES_BUTTON, YES_WORD = "Да", "да"
@@ -88,7 +86,6 @@ class ChatMessage(ft.Column):
         api_client: APIClient | None = None,
         user_name: str = DEFAULT_DISPLAY_NAME,
         created_at: datetime | None = None,
-        remembered: list[str] | None = None,
         on_answer: Callable[[ChatMessage, str], Awaitable[None]] | None = None,
         message_id: str | None = None,
         rating: int | None = None,
@@ -229,11 +226,6 @@ class ChatMessage(ft.Column):
         self.error_text = ft.Text(
             "", color=theme.PROBLEM, selectable=True, visible=False
         )
-        # The person's memories a planned answer used ("Лили си спомни: …"), quietly
-        # under the bubble; hidden for every other message.
-        self.remembered_label = ft.Text(
-            "", size=11, color=theme.MUTED, italic=True, selectable=True, visible=False
-        )
         # The event of the future the message told and the backend kept ("📅 Запомних: …",
         # P154), quietly under the bubble; as the stream tells it, and from the history.
         self.noted_label = ft.Text(
@@ -260,7 +252,6 @@ class ChatMessage(ft.Column):
         self.controls = [
             self.top_row,
             self.msg_container,
-            self.remembered_label,
             self.noted_label,
             self.error_text,
             self.stopped_note,
@@ -273,7 +264,6 @@ class ChatMessage(ft.Column):
         # The sources a stored message came with are drawn with the message: the
         # row goes out in the patch that adds it, without an update of its own.
         self._render_sources()
-        self._render_remembered(remembered)
         self._render_noted(noted)
 
     def _shown(self, text: str) -> str:
@@ -521,22 +511,6 @@ class ChatMessage(ft.Column):
         self.stopped_note.visible = True
         safe_update(self, self.stopped_note)
         self._show_more(False)
-
-    def _render_remembered(self, remembered: list[str] | None) -> bool:
-        """Fill the line "Лили си спомни"; ``True`` when it changed."""
-        items = [
-            m.strip() for m in remembered or [] if isinstance(m, str) and m.strip()
-        ]
-        if self.role == "user" or not items:
-            return False
-        self.remembered_label.value = REMEMBERED_PREFIX + " · ".join(items)
-        self.remembered_label.visible = True
-        return True
-
-    def set_remembered(self, remembered: list[str]) -> None:
-        """Show the person's memories this answer used, as the stream told them."""
-        if self._render_remembered(remembered):
-            safe_update(self, self.remembered_label)
 
     def _render_noted(self, text: str | None) -> bool:
         """Put the line of the event kept into its label; False when there is none."""
