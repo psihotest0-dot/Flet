@@ -16,7 +16,7 @@ from api.client import APIClient
 from api.errors import APIError
 from api.models import MapEntry, WayLine
 from views import theme
-from views.answer_way import AnswerWayDialog, WayMap, seconds_text
+from views.answer_way import AnswerWayDialog, WayMap, mistake_marker, seconds_text
 from views.chat_message import WAY_FAILED_TEXT, WAY_MISSING_TEXT
 from views.read_tab import ReadTab, muted
 from views.side_menu import NARROW_BELOW
@@ -167,10 +167,11 @@ class WaysView(ReadTab):
         if self.chosen != line.message_id:
             return
         self._show_notice("")
+        mark = mistake_marker(self.page_ref, self.api_client, line.message_id)
         narrow = (self.page_ref.width or NARROW_BELOW) < NARROW_BELOW
         self.map_box.visible = not narrow
         if narrow:
-            AnswerWayDialog(self.page_ref, way).open()
+            AnswerWayDialog(self.page_ref, way, mark).open()
         else:
             self.map_box.content = ft.Column(
                 [
@@ -180,7 +181,7 @@ class WaysView(ReadTab):
                         max_lines=3,
                         overflow=ft.TextOverflow.ELLIPSIS,
                     ),
-                    WayMap(way, expand=True),
+                    WayMap(way, mark, expand=True),
                 ],
                 spacing=8,
             )

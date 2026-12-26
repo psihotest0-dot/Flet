@@ -18,7 +18,7 @@ from api.errors import APIError
 from api.models import Proposal
 from state.settings import DEFAULT_DISPLAY_NAME
 from views import theme
-from views.answer_way import AnswerWayDialog
+from views.answer_way import AnswerWayDialog, mistake_marker
 from views.links import WEB_PREFIXES, link_host, link_question
 from views.markdown_safety import disarm_images
 from views.proposals import ProposalCard
@@ -408,7 +408,8 @@ class ChatMessage(ft.Column):
             return
         finally:
             self._way_busy = False
-        AnswerWayDialog(self.page_ref, way).open()
+        mark = mistake_marker(self.page_ref, self.api_client, message_id)
+        AnswerWayDialog(self.page_ref, way, mark).open()
 
     def set_regenerate_visible(self, visible: bool):
         """ "Опитай отново" - and "Още от книгата" with it: both are for the last answer."""

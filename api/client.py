@@ -599,6 +599,19 @@ class APIClient:
         response = await self._get(f"/messages/{message_id}/way")
         return AnswerWay(**response.json())
 
+    async def mark_mistake(self, message_id: str, what: str, kind: str) -> None:
+        """What was wrong in an answer and the right kind of its message; both "" undo.
+
+        404 (:class:`APIError`) for an answer that is gone (regenerated, deleted).
+        """
+        response = await self.client.put(
+            f"/messages/{message_id}/mistake", json={"what": what, "kind": kind}
+        )
+        _raise_for_status(response)
+        logger.info(
+            "Answer %s marked: %s, %s.", message_id[:8], what or "-", kind or "-"
+        )
+
     async def get_tool_map(self, days: int | None = None) -> ToolMap:
         """The map of everything Lili works with, with its counts (P182).
 

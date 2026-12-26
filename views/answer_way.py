@@ -8,17 +8,38 @@ pure: they turn the numbers into sentences.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import flet as ft
 
-from api.models import AnswerWay, WayRound, WayStep, WayTool
+from api.errors import APIError
+from api.models import AnswerMistake, AnswerWay, WayFact, WayRound, WayStep, WayTool
 from views import theme
 from views.timeline import full_label
-from views.ui_utils import close_dialog, open_dialog, safe_update
+from views.ui_utils import (
+    close_dialog,
+    describe_error,
+    is_unexpected,
+    open_dialog,
+    safe_update,
+    show_snackbar,
+)
+
+logger = logging.getLogger(__name__)
 
 WAY_TITLE = "Пътят на отговора"
 ONLY_USED_LABEL = "Само това, което се включи"
+MISTAKE_LABEL = "Тук сбърка"
+MISTAKE_WHAT_TEXT = "Какво сбърка?"
+MISTAKE_KIND_TEXT = "Какво беше съобщението ти?"
+MISTAKE_HINT = "Записва се веднага; второ натискане го маха."
+MISTAKE_GONE_TEXT = "Този отговор вече го няма (заменен или изтрит)."
+MISTAKE_FAILED_TEXT = "Отбелязването не се запази."
+
+# Keeps the mark of an answer (what, kind) and tells whether it was kept.
+Marker = Callable[[str, str], Awaitable[bool]]
 
 
 @dataclass(frozen=True)
@@ -163,15 +184,126 @@ def round_text(number: int, asked: WayRound, names: dict[str, str]) -> str:
     return f"{number}. {', '.join(pieces)}"
 
 
+def read_line(mistake: AnswerMistake) -> str:
+    """What the server took the message for, "" when it did not read its kind."""
+    titles = {kind.id: kind.title for kind in mistake.kinds}
+    read = titles.get(mistake.read_kind, mistake.read_kind)
+    return f"Лили го взе за: {read}." if read else ""
+
+
+def mistake_marker(page: ft.Page | None, api_client, message_id: str) -> Marker:
+    """The :data:`Marker` of an answer: a failure is said on the page."""
+
+    async def mark(what: str, kind: str) -> bool:
+        try:
+            await api_client.mark_mistake(message_id, what, kind)
+        except Exception as ex:
+            if isinstance(ex, APIError) and ex.status == 404:
+                logger.info("The answer %s is gone; not marked.", message_id[:8])
+                show_snackbar(page, MISTAKE_GONE_TEXT)
+                return False
+            logger.error(
+                "Failed to mark answer %s: %s",
+                message_id[:8],
+                ex,
+                exc_info=is_unexpected(ex),
+            )
+            show_snackbar(page, f"{MISTAKE_FAILED_TEXT} {describe_error(ex)}")
+            return False
+        return True
+
+    return mark
+
+
+class MistakeBox(ft.Column):
+    """ "Тук сбърка": what was wrong in the answer and what the message really was.
+
+    One choice of each row, kept at once. The rows are closed until the button is
+    pressed, unless the answer is marked already.
+    """
+
+    def __init__(self, mistake: AnswerMistake, mark: Marker):
+        super().__init__(spacing=6, tight=True)
+        self.mistake = mistake
+        self.mark = mark
+        self._marking = False
+        self.button = ft.TextButton(
+            MISTAKE_LABEL, icon=ft.Icons.FLAG_OUTLINED, on_click=self._on_open
+        )
+        self.whats = self._chips(mistake.whats, "what")
+        self.kinds = self._chips(mistake.kinds, "kind")
+        self.rows = ft.Column(
+            [
+                ft.Text(MISTAKE_WHAT_TEXT, size=13),
+                self.whats,
+                ft.Text(
+                    " ".join(filter(None, (MISTAKE_KIND_TEXT, read_line(mistake)))),
+                    size=13,
+                ),
+                self.kinds,
+                ft.Text(MISTAKE_HINT, size=11, color=theme.MUTED),
+            ],
+            spacing=6,
+            tight=True,
+            visible=bool(mistake.what or mistake.kind),
+        )
+        self.controls = [self.button, self.rows]
+
+    def _chips(self, choices: list[WayFact], field: str) -> ft.Row:
+        chosen = getattr(self.mistake, field)
+        return ft.Row(
+            [
+                ft.Chip(
+                    label=ft.Text(choice.title, size=12),
+                    data=choice.id,
+                    selected=choice.id == chosen,
+                    on_select=lambda e, id=choice.id: self.choose(field, id),
+                )
+                for choice in choices
+            ],
+            wrap=True,
+            spacing=6,
+            run_spacing=6,
+        )
+
+    def _on_open(self, e) -> None:
+        self.rows.visible = not self.rows.visible
+        safe_update(self, self.rows)
+
+    async def choose(self, field: str, choice: str) -> None:
+        """Keep ``choice`` for ``field`` ("what" or "kind"); the chosen one again goes."""
+        if not self._marking:
+            self._marking = True
+            new = "" if getattr(self.mistake, field) == choice else choice
+            marked = self.mistake.model_copy(update={field: new})
+            try:
+                if await self.mark(marked.what, marked.kind):
+                    self.mistake = marked
+            finally:
+                self._marking = False
+        # A chip has drawn its own press already: what is kept decides how it looks.
+        for row, chosen in (
+            (self.whats, self.mistake.what),
+            (self.kinds, self.mistake.kind),
+        ):
+            for chip in row.controls:
+                chip.selected = chip.data == chosen
+        safe_update(self, self.whats, self.kinds)
+
+
 class WayMap(ft.Column):
     """The whole map of an answer; a switch leaves only the steps that took part.
 
-    The dialog of the chat and the tab "Карти" show it.
+    The dialog of the chat and the tab "Карти" show it. With ``mark`` it has the button
+    "Тук сбърка".
     """
 
-    def __init__(self, way: AnswerWay, **column):
+    def __init__(self, way: AnswerWay, mark: Marker | None = None, **column):
         super().__init__(scroll=ft.ScrollMode.AUTO, spacing=8, **column)
         self.way = way
+        self.mistake_box = (
+            MistakeBox(way.mistake, mark) if way.mistake and mark else None
+        )
         self.only_used = ft.Switch(
             label=ONLY_USED_LABEL, value=False, on_change=self._on_switch
         )
@@ -183,6 +315,7 @@ class WayMap(ft.Column):
         ]
         self.controls = [
             *head,
+            *([self.mistake_box] if self.mistake_box else []),
             ft.Text(count_line(way), color=theme.MUTED),
             self.only_used,
             self.steps,
@@ -229,9 +362,11 @@ class WayMap(ft.Column):
 class AnswerWayDialog:
     """The dialog with the map of one answer, over the chat."""
 
-    def __init__(self, page: ft.Page | None, way: AnswerWay):
+    def __init__(
+        self, page: ft.Page | None, way: AnswerWay, mark: Marker | None = None
+    ):
         self.page_ref = page
-        self.map = WayMap(way, height=520, width=620)
+        self.map = WayMap(way, mark, height=520, width=620)
         self.dialog = ft.AlertDialog(
             title=ft.Text(WAY_TITLE),
             content=self.map,

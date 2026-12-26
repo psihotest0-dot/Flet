@@ -13,10 +13,13 @@ from api.errors import APIError
 from api.models import AnswerWay
 from views import theme
 from views.answer_way import (
+    MISTAKE_FAILED_TEXT,
+    MISTAKE_GONE_TEXT,
     STATES,
     AnswerWayDialog,
     count_line,
     facts_line,
+    read_line,
     round_text,
     seconds_text,
     state_look,
@@ -382,3 +385,119 @@ async def test_an_answer_with_no_id_asks_nothing(mock_page, mock_api_client):
     await answer(mock_page, mock_api_client, message_id=None)._show_way(None)
 
     mock_api_client.get_answer_way.assert_not_awaited()
+
+
+# ---------------------------------------------------------- "Тук сбърка"
+def mistake(**fields) -> dict:
+    return {
+        "what": "",
+        "kind": "",
+        "read_kind": "his_day",
+        "whats": [
+            {"id": "misread", "title": "Не ме разбра"},
+            {"id": "tone", "title": "Не този тон"},
+        ],
+        "kinds": [
+            {"id": "health", "title": "здравето му"},
+            {"id": "his_day", "title": "как минава денят му"},
+        ],
+        **fields,
+    }
+
+
+async def opened(mock_page, api_client, **fields):
+    """The box of the dialog the button of an answer opens."""
+    api_client.get_answer_way = AsyncMock(return_value=way(mistake=mistake(**fields)))
+    await answer(mock_page, api_client).way_btn.on_click(None)
+    return mock_page.show_dialog.call_args.args[0].content.mistake_box
+
+
+def chosen(box) -> list[str]:
+    chips = box.whats.controls + box.kinds.controls
+    return [chip.data for chip in chips if chip.selected]
+
+
+@pytest.mark.asyncio
+async def test_a_mistake_is_marked_and_taken_back(mock_page, mock_api_client):
+    mock_api_client.mark_mistake = AsyncMock()
+    box = await opened(mock_page, mock_api_client)
+    assert not box.rows.visible
+    box.button.on_click(None)
+    assert box.rows.visible
+    assert "Лили го взе за: как минава денят му." in " ".join(texts(box.rows))
+    misread, health = box.whats.controls[0], box.kinds.controls[0]
+
+    await misread.on_select(None)
+    mock_api_client.mark_mistake.assert_awaited_with(ANSWER_ID, "misread", "")
+    await health.on_select(None)
+    mock_api_client.mark_mistake.assert_awaited_with(ANSWER_ID, "misread", "health")
+    assert chosen(box) == ["misread", "health"]
+
+    await box.whats.controls[1].on_select(None)
+    mock_api_client.mark_mistake.assert_awaited_with(ANSWER_ID, "tone", "health")
+    assert chosen(box) == ["tone", "health"], "one of each row"
+
+    await health.on_select(None)
+    mock_api_client.mark_mistake.assert_awaited_with(ANSWER_ID, "tone", "")
+    assert chosen(box) == ["tone"]
+
+
+@pytest.mark.asyncio
+async def test_a_marked_answer_opens_with_its_mark(mock_page, mock_api_client):
+    box = await opened(mock_page, mock_api_client, kind="health")
+    assert box.rows.visible
+    assert chosen(box) == ["health"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "text"),
+    [
+        (APIError(404, "answer not found"), MISTAKE_GONE_TEXT),
+        (APIError(500, "boom"), MISTAKE_FAILED_TEXT),
+    ],
+)
+async def test_a_mark_that_was_not_kept_does_not_look_kept(
+    mock_page, mock_api_client, failure, text
+):
+    box = await opened(mock_page, mock_api_client)
+    mock_api_client.mark_mistake = AsyncMock(side_effect=failure)
+    chip = box.whats.controls[0]
+    chip.selected = True  # the press as the client draws it
+
+    await chip.on_select(None)
+
+    assert chosen(box) == []
+    assert said(mock_page).startswith(text)
+
+
+@pytest.mark.asyncio
+async def test_a_second_choice_while_one_is_kept_waits_its_turn(
+    mock_page, mock_api_client
+):
+    ready = asyncio.Event()
+
+    async def slow(*_):
+        await ready.wait()
+
+    mock_api_client.mark_mistake = AsyncMock(side_effect=slow)
+    box = await opened(mock_page, mock_api_client)
+    first = asyncio.create_task(box.whats.controls[0].on_select(None))
+    await asyncio.sleep(0)
+    await box.whats.controls[1].on_select(None)
+    ready.set()
+    await first
+
+    mock_api_client.mark_mistake.assert_awaited_once()
+    assert chosen(box) == ["misread"]
+
+
+def test_what_the_server_took_the_message_for():
+    assert read_line(way(mistake=mistake(read_kind="")).mistake) == ""
+    assert read_line(way(mistake=mistake(read_kind="new")).mistake) == (
+        "Лили го взе за: new."
+    )
+
+
+def test_an_older_server_has_no_marks(mock_page):
+    assert AnswerWayDialog(mock_page, way(), AsyncMock()).map.mistake_box is None

@@ -106,6 +106,20 @@ class WayTool(BaseModel):
     ms: int
 
 
+class AnswerMistake(BaseModel):
+    """What the user marked as wrong in an answer ("Тук сбърка"), and the choices for it.
+
+    ``what`` is an id of ``whats``, ``kind`` the right kind of the user's message (an id
+    of ``kinds``), ``read_kind`` the one the server took it for; ``""`` for none.
+    """
+
+    what: str
+    kind: str
+    read_kind: str
+    whats: list[WayFact]
+    kinds: list[WayFact]
+
+
 class AnswerWay(BaseModel):
     """The passport of an answer (the backend's P174, ``GET /messages/{id}/way``).
 
@@ -123,6 +137,8 @@ class AnswerWay(BaseModel):
     parts: list[WayPart]
     rounds: list[WayRound] | None = None
     tools: list[WayTool] | None = None
+    # None from a server older than the marks: the card has no "Тук сбърка" then.
+    mistake: AnswerMistake | None = None
     prepare_ms: int
     first_text_ms: int | None = None
     whole_ms: int
