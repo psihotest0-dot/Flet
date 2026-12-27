@@ -48,6 +48,7 @@ from views.chat_export import ChatExportMixin
 from views.chat_message import ChatMessage
 from views.chat_modes import ChatModesMixin
 from views.chat_news import ChatNewsMixin
+from views.chat_open import ChatOpenMixin
 from views.chat_paired import (
     EMPTY_TAIL,
     HISTORY_PAGE_SIZE,
@@ -143,6 +144,7 @@ class ChatView(
     ChatDraftsMixin,
     ChatModesMixin,
     ChatNewsMixin,
+    ChatOpenMixin,
     ChatTaskMixin,
     ChatExportMixin,
     ChatPairedMixin,
@@ -729,7 +731,7 @@ class ChatView(
         chats = normalize_chat_sessions(settings)
         session_id = resolve_session_id(chats, selected)
 
-        if session_id != self.session_id and not await self._may_leave_answer():
+        if not self._is_open(session_id) and not await self._may_leave_answer():
             # Nothing was saved yet; the list shows the chat that stays open again.
             self._apply_session_options(
                 normalize_chat_sessions(settings), self.session_id
@@ -754,7 +756,7 @@ class ChatView(
         # of an id, and the options must stay keyed by the saved ids.
         self._apply_session_options(chats, session_id)
 
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             return
 
         self._activate_session(session_id)
@@ -832,13 +834,9 @@ class ChatView(
 
     def on_rename_click(self, e=None):
         """Ask for a new name of the open chat; only the name changes, never the id."""
-        current = next(
-            (o.text for o in self.session_dropdown.options if o.key == self.session_id),
-            "",
-        )
         field = ft.TextField(
             label="Име на чата",
-            value=current,
+            value=self._chat_name(),
             max_length=MAX_CHAT_NAME_CHARS,
             autofocus=True,
         )
@@ -926,14 +924,14 @@ class ChatView(
                 Choice(TO_ARCHIVE, "В архива"),
             ],
         )
-        if choice is None or self._is_streaming or self.session_id != old_id:
+        if choice is None or not self._is_free(old_id):
             return
 
         archived = await self._clear_on_backend(old_id, name, choice)
         if archived is None:
             return
         # Another chat may have been opened while the backend was at it: it stays open.
-        open_id = self.session_id
+        still_open = self._is_open(old_id)
 
         settings = self.settings
         snapshot = settings.snapshot()
@@ -942,8 +940,8 @@ class ChatView(
         new_id = reset_chat_session(settings, old_id)
         if new_id is None:
             return
-        if open_id != old_id:
-            settings.session_id = open_id
+        if not still_open:
+            settings.session_id = self.session_id
 
         if not save_settings(settings):
             # The settings stay as they were, under the old id - which the backend left
@@ -956,7 +954,7 @@ class ChatView(
                 old_id[:8],
                 "archived" if archived else "deleted",
             )
-            if open_id == old_id:
+            if still_open:
                 self._activate_session(old_id, reload_history=False)
             show_snackbar(
                 self.page_ref,
@@ -980,11 +978,11 @@ class ChatView(
             )
 
         self._apply_session_options(
-            normalize_chat_sessions(settings), new_id if open_id == old_id else open_id
+            normalize_chat_sessions(settings), new_id if still_open else self.session_id
         )
         # The conversation is gone, not what was being written next.
         self._move_draft(old_id, new_id)
-        if open_id == old_id:
+        if still_open:
             # The new session has no history to fetch, so only the screen is cleared.
             self._activate_session(new_id, reload_history=False)
         else:
@@ -1063,25 +1061,25 @@ class ChatView(
             destructive=False,
         ):
             return
-        if self._is_streaming or self.session_id != old_id:
+        if not self._is_free(old_id):
             return
         archived = await self._clear_on_backend(old_id, name, TO_ARCHIVE)
         if archived is None:
             return
         # Another chat may have been opened while the backend was at it: it stays open.
-        open_id = self.session_id
+        still_open = self._is_open(old_id)
 
         settings = self.settings
         snapshot = settings.snapshot()
         next_id = remove_chat_session(settings, old_id)
         if next_id is None:
             return
-        if open_id != old_id:
-            settings.session_id = next_id = open_id
+        if not still_open:
+            settings.session_id = next_id = self.session_id
         if not save_settings(settings):
             # The chat stays in the list, empty: that is what the backend has now.
             settings.restore(snapshot)
-            if open_id == old_id:
+            if still_open:
                 self._activate_session(old_id, reload_history=False)
             show_snackbar(self.page_ref, SETTINGS_NOT_SAVED_TEXT)
             return
@@ -1093,7 +1091,7 @@ class ChatView(
         # What was typed goes with the chat, as the question said.
         self._put_input(old_id, "")
         self._apply_session_options(normalize_chat_sessions(settings), next_id)
-        if open_id == old_id:
+        if still_open:
             self._activate_session(next_id)
         show_snackbar(
             self.page_ref,
@@ -1211,7 +1209,7 @@ class ChatView(
                 exc_info=is_unexpected(e),
             )
             # Not when the user already moved to another chat: the failure is not theirs to see.
-            if session_id == self.session_id:
+            if self._is_open(session_id):
                 show_snackbar(
                     self.page_ref,
                     f"{HISTORY_FAILED_TEXT} {describe_error(e)}",
@@ -1220,7 +1218,7 @@ class ChatView(
             return
 
         # The user switched sessions while the request was in flight.
-        if session_id != self.session_id:
+        if not self._is_open(session_id):
             return
         if self._is_streaming:
             # Drawn now, it would take the answer being written off the screen (a

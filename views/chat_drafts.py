@@ -44,13 +44,15 @@ class ChatDraftsMixin:
         """A chat goes on under a new id: what is typed in it goes along."""
         if old_id == new_id:
             return
-        text = (
-            self.input_field.value or ""
-            if old_id == self.session_id
-            else self._drafts.get(old_id, "")
-        )
+        text = self._input_of(old_id)
         self._put_input(old_id, "")
         self._keep_draft(new_id, text)
+
+    def _input_of(self, session_id: str) -> str:
+        """What is begun in a chat: in the field when it is open, else in its draft."""
+        if self._is_open(session_id):
+            return self.input_field.value or ""
+        return self._drafts.get(session_id, "")
 
     def _put_input(self, session_id: str, text: str) -> None:
         """Put ``text`` into the message field of a chat, whichever is the open one now.
@@ -58,7 +60,7 @@ class ChatDraftsMixin:
         For what ends after a wait: the person may have gone to another chat meanwhile,
         and the field is that one's.
         """
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             self._set_input(text)
             safe_update(self, self.input_field)
         else:
@@ -73,18 +75,14 @@ class ChatDraftsMixin:
         The person may have gone on typing meanwhile: then only ``part`` is replaced
         ``by`` its other words, and what they have added stays.
         """
-        now = self._drafts.get(session_id, "")
-        if session_id == self.session_id:
-            now = self.input_field.value or ""
+        now = self._input_of(session_id)
         if now.strip() != text.strip():
             instead = now.replace(part, by, 1)
         self._put_input(session_id, instead)
 
     def _keep_unsent(self, session_id: str, text: str) -> None:
         """A message that was not sent waits in its chat, before what is begun there."""
-        begun = self._drafts.get(session_id, "")
-        if session_id == self.session_id:
-            begun = self.input_field.value or ""
+        begun = self._input_of(session_id)
         self._put_input(session_id, "\n\n".join(filter(None, (text, begun))))
 
     def _mark_chats(self) -> None:

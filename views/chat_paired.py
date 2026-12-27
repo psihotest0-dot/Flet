@@ -146,7 +146,7 @@ class ChatPairedMixin:
                 exc_info=is_unexpected(ex),
             )
             self._loading_older = False
-            if session_id != self.session_id:
+            if not self._is_open(session_id):
                 return
             self._older_button.disabled = False
             safe_update(self, self._older_button)
@@ -156,7 +156,7 @@ class ChatPairedMixin:
             )
             return
         self._loading_older = False
-        if session_id != self.session_id:
+        if not self._is_open(session_id):
             return
 
         more = len(older) > HISTORY_PAGE_SIZE
@@ -230,7 +230,7 @@ class ChatPairedMixin:
             return await self._learn_tail()
         session_id = self.session_id
         latest = await self.api_client.get_messages(session_id, limit=1)
-        if session_id != self.session_id or self._is_streaming or not latest:
+        if not latest or not self._is_free(session_id):
             return False
         latest_id = latest[0].id
         if latest_id is None:
@@ -244,7 +244,7 @@ class ChatPairedMixin:
         page = await self.api_client.get_messages(
             session_id, limit=HISTORY_REQUEST_LIMIT
         )
-        if session_id != self.session_id or self._is_streaming or not page:
+        if not page or not self._is_free(session_id):
             return False
         ids = [message.id for message in page]
         if self._tail_id in ids:
@@ -371,9 +371,9 @@ class ChatPairedMixin:
             return False
         # Another chat, a look that already learned it, or a turn that has begun (its
         # end calls this again with one more turn to recognise).
-        if session_id != self.session_id or self._tail_id is not None:
+        if not self._is_free(session_id) or self._tail_id is not None:
             return False
-        if self._is_streaming or not page or page[-1].id is None:
+        if not page or page[-1].id is None:
             return False
         unseen, self._unseen_turns = self._unseen_turns, None
         if unseen is None:

@@ -88,7 +88,7 @@ class ChatBookMixin:
                 exc_info=is_unexpected(e),
             )
             return
-        if session_id != self.session_id:
+        if not self._is_open(session_id):
             return
         self.pinned_book = book
         self._render_book()
@@ -136,7 +136,7 @@ class ChatBookMixin:
                 self.page_ref, f"Книгата не беше откачена. {describe_error(ex)}"
             )
             return
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             self.pinned_book = None
             self._render_book()
         show_snackbar(
@@ -251,7 +251,7 @@ class ChatBookMixin:
             show_snackbar(self.page_ref, message)
             return
         close_dialog(dialog)
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             self.pinned_book = pinned
             self._render_book()
         show_snackbar(

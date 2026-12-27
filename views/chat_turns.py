@@ -144,7 +144,9 @@ def status_label(status: str, lasted: float) -> str:
 class ChatTurnsMixin:
     """Sending, regenerating and stopping an answer of ``ChatView``."""
 
-    async def _stream_response(self, chat_message, stream_coro, fallback_user_text=""):
+    async def _stream_response(
+        self, session_id: str, chat_message, stream_coro, fallback_user_text=""
+    ):
         """Consume the SSE stream and paint it with as few updates as possible.
 
         Text chunks are buffered locally and flushed at most once per
@@ -297,9 +299,9 @@ class ChatTurnsMixin:
             if (
                 fallback_user_text
                 and not isinstance(ex, StreamError)
-                and not (self.input_field.value or "").strip()
+                and not self._input_of(session_id).strip()
             ):
-                self._set_input(fallback_user_text)
+                self._put_input(session_id, fallback_user_text)
         else:
             if awaits_yes and not self._stop_generation:
                 chat_message.show_yes_buttons()
@@ -321,7 +323,7 @@ class ChatTurnsMixin:
         Nothing is sent while an answer is written or when the field is empty; for a
         text over the limit of the backend a file is offered instead.
         """
-        if self._is_streaming or self._emptying == self.session_id:
+        if not self._may_begin_turn():
             # A response is already being streamed - ignore double submits. Or the
             # conversation is on its way to the archive: the text waits in the field.
             return
@@ -355,7 +357,7 @@ class ChatTurnsMixin:
         answer, not that message. A button under an answer that is no longer the last
         one only goes away - the question it answered is over.
         """
-        if self._is_streaming or self._emptying == self.session_id:
+        if not self._may_begin_turn():
             return
         if message is not self._last_assistant_msg:
             message.hide_yes_buttons()
@@ -414,10 +416,11 @@ class ChatTurnsMixin:
                 # "Спри", or another chat was opened, while the code was read: nothing
                 # was sent, and nothing is.
                 stopped = True
-                if session_id != self.session_id and fallback_user_text:
+                if fallback_user_text and not self._is_open(session_id):
                     self._keep_unsent(session_id, fallback_user_text)
                 return
             error = await self._stream_response(
+                session_id,
                 chat_message,
                 self.api_client.stream_chat(
                     session_id=session_id, content=text, **options
@@ -429,7 +432,7 @@ class ChatTurnsMixin:
             self._is_streaming = False
             self._stop_generation = False
             self._set_streaming_ui(False)
-            if session_id == self.session_id:
+            if self._is_open(session_id):
                 self._last_assistant_msg = chat_message
                 self._last_assistant_row = chat_message.row
                 chat_message.set_regenerate_visible(True)
@@ -450,7 +453,7 @@ class ChatTurnsMixin:
             # Also when another chat was opened meanwhile: its history may have come
             # while this answer was still being closed.
             self._reload_if_waiting()
-        if error is None and not stopped and session_id == self.session_id:
+        if error is None and not stopped and self._is_open(session_id):
             await self._learn_answer_id(chat_message, session_id, text)
 
     async def _learn_answer_id(
@@ -474,7 +477,7 @@ class ChatTurnsMixin:
                 exc_info=is_unexpected(e),
             )
             return
-        if session_id != self.session_id or not page:
+        if not page or not self._is_open(session_id):
             return
         answer = page[-1]
         if answer.role != "assistant" or not answer.id:
@@ -496,9 +499,7 @@ class ChatTurnsMixin:
         message, and when this one never arrived that is the one before it, whose good
         answer would be replaced.
         """
-        if self._is_streaming or self._checking_turn:
-            return
-        if self._emptying == self.session_id:
+        if self._checking_turn or not self._may_begin_turn():
             return
         if not self._last_assistant_msg or not self._last_assistant_row:
             return
@@ -536,6 +537,7 @@ class ChatTurnsMixin:
             safe_update(self)
             self.scroll_to_bottom()
             error = await self._stream_response(
+                session_id,
                 chat_message,
                 self.api_client.regenerate_chat(
                     session_id=session_id, **self._chat_options()
@@ -549,7 +551,7 @@ class ChatTurnsMixin:
             self._is_streaming = False
             self._stop_generation = False
             self._set_streaming_ui(False)
-            if session_id == self.session_id:
+            if self._is_open(session_id):
                 if error is not None or stopped or chat_message is None:
                     # The backend kept the old answer, and its id.
                     self._restore_previous_answer(
@@ -576,7 +578,7 @@ class ChatTurnsMixin:
             error is None
             and not stopped
             and chat_message is not None
-            and session_id == self.session_id
+            and self._is_open(session_id)
         ):
             await self._learn_answer_id(chat_message, session_id, None)
 

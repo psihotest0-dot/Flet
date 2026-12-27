@@ -74,7 +74,7 @@ class ChatAttachmentsMixin:
                 exc_info=is_unexpected(e),
             )
             return
-        if session_id != self.session_id:
+        if not self._is_open(session_id):
             return
         self.attachments = found
         self._render_attachments()
@@ -295,16 +295,16 @@ class ChatAttachmentsMixin:
             )
             if not accepted:
                 return
-            if await self._attach_text_as_file(pasted):
+            if await self._attach_text_as_file(session_id, pasted):
                 self._swap_input(session_id, text, previous, pasted, "")
         finally:
             self._offering = False
 
-    async def _attach_text_as_file(self, text: str) -> str | None:
-        """Attach text as ``paste_N.ext``; the name, or None (and a message) if it failed."""
+    async def _attach_text_as_file(self, session_id: str, text: str) -> str | None:
+        """Attach text to a chat as ``paste_N.ext``; the name, or None (and a message) if it failed."""
         name = paste_file_name(text, {a.name for a in self.attachments})
         try:
-            await self._store_attachment(self.session_id, name, text)
+            await self._store_attachment(session_id, name, text)
         except Exception as ex:
             logger.error(
                 "Failed to attach the pasted text: %s", ex, exc_info=is_unexpected(ex)
@@ -340,7 +340,7 @@ class ChatAttachmentsMixin:
             )
             if not accepted:
                 return
-            name = await self._attach_text_as_file(text)
+            name = await self._attach_text_as_file(session_id, text)
             if name:
                 note = f"Виж прикачения файл {name}."
                 self._swap_input(session_id, text, note, text, note)

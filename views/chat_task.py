@@ -83,7 +83,7 @@ class ChatTaskMixin:
         """
         shown = False
         failing = False
-        while session_id == self.session_id:
+        while self._is_open(session_id):
             try:
                 plan = await self.api_client.get_task_plan(session_id)
             except Exception as ex:
@@ -102,7 +102,7 @@ class ChatTaskMixin:
                 plan = None
             else:
                 failing = False
-            if session_id != self.session_id:
+            if not self._is_open(session_id):
                 return
             running = (
                 plan is not None

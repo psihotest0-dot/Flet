@@ -168,7 +168,7 @@ class ChatNewsMixin:
         in_view |= self._on_screen
 
         self._open_stale |= any(
-            message.session_id == self.session_id and written_at(message) > until
+            self._is_open(message.session_id) and written_at(message) > until
             for message in page
         )
         chats = {chat.id for chat in normalize_chat_sessions(self.settings)}
@@ -243,7 +243,7 @@ class ChatNewsMixin:
             return
         self._unread_shown = unread
         # The open one can only wait while another tab is open: it needs no way to it.
-        others = [chat for chat in unread if chat[0] != self.session_id]
+        others = [chat for chat in unread if not self._is_open(chat[0])]
         self.news_bar.controls = [
             ft.TextButton(
                 f"Ново в „{name}“" + (f" ({count})" if count > 1 else ""),

@@ -55,8 +55,7 @@ class ChatExportMixin:
     def _chat_name(self) -> str:
         """The name of the open chat as the dropdown shows it."""
         return next(
-            (o.text for o in self.session_dropdown.options if o.key == self.session_id),
-            "",
+            (o.text for o in self.session_dropdown.options if self._is_open(o.key)), ""
         )
 
     def _exported_messages(self) -> list[ExportedMessage]:
@@ -112,6 +111,7 @@ class ChatExportMixin:
         if conversation is None:
             return
         text, count = conversation
+        session_id = self.session_id
         data = text.encode("utf-8")
         try:
             # On the desktop the dialog writes ``src_bytes`` to the file that was chosen.
@@ -138,7 +138,7 @@ class ChatExportMixin:
         # Only the size: the text is the user's own, and so is the name of the file.
         logger.info(
             "Chat %s saved to a file (%d messages, %d bytes).",
-            self.session_id[:8],
+            session_id[:8],
             count,
             len(data),
         )

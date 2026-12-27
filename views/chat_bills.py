@@ -99,7 +99,7 @@ class ChatBillsMixin:
                 self.page_ref, f"Сметката не беше прочетена: {bill_error_text(ex)}"
             )
             return
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             await self.load_history()
             return
         # Another chat was opened meanwhile, where nothing shows that it is read.

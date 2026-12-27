@@ -617,3 +617,25 @@ async def test_flet_itself_takes_the_unsent_message_back_under_the_history(
     failed.failed_turn.question_row.visible = False
     session.page.update()
     view.will_unmount()
+
+
+@pytest.mark.asyncio
+async def test_a_failure_that_comes_as_another_chat_opens_stays_in_its_own(
+    view, mock_api_client
+):
+    await load(view, mock_api_client, FIRST)
+
+    async def fails(**_kwargs):
+        # The click on the other chat comes first, then the news that this has failed:
+        # there is no answer left to stop.
+        asyncio.get_running_loop().call_soon(view._activate_session, CHAT_2)
+        raise OFFLINE
+        yield
+
+    mock_api_client.stream_chat = MagicMock(side_effect=fails)
+
+    await send(view, "second")
+
+    assert view.session_id == CHAT_2
+    assert (view.input_field.value or "") == "", "the field is of the other chat"
+    assert view._drafts[CHAT_1] == "second"

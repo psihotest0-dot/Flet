@@ -86,7 +86,7 @@ class ChatProjectMixin:
                 exc_info=is_unexpected(e),
             )
             return
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             self.code_project = project
             self._render_project()
 
@@ -135,7 +135,7 @@ class ChatProjectMixin:
                 self.page_ref, f"Проектът не беше махнат. {describe_error(ex)}"
             )
             return
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             self._forget_project()
         show_snackbar(
             self.page_ref, "Проектът е махнат от този разговор.", success=True
@@ -187,7 +187,7 @@ class ChatProjectMixin:
                 f"Проектът не беше закачен: {self._project_error_text(ex)}.",
             )
             return
-        if session_id == self.session_id:
+        if self._is_open(session_id):
             self.code_project = project
             self._render_project()
         told = (
@@ -256,7 +256,7 @@ class ChatProjectMixin:
                 fresh = await self.api_client.put_session_project(
                     session_id, read.payload()
                 )
-                if session_id == self.session_id:
+                if self._is_open(session_id):
                     self.code_project = fresh
                     self._render_project()
             self._project_stamps[session_id, folder] = stamp

@@ -116,7 +116,7 @@ class ChatReadingMixin:
     def _show_readings(self) -> None:
         """Draw the files of the open chat that are being read; none hides the line."""
         now = time.monotonic()
-        shown = [r for r in self._readings if r.session_id == self.session_id]
+        shown = [r for r in self._readings if self._is_open(r.session_id)]
         rows = [reading.row for reading in shown]
         changed = rows != self.reading_rows.controls
         for reading in shown:
