@@ -297,9 +297,13 @@ class BillsView(ReadTab):
     on_pay: Callable[[str], None] | None = None
 
     async def fetch(self) -> Bills:
+        """The bills and the standing ones."""
         return await self.api_client.list_bills()
 
     def render(self, data: Bills) -> tuple[str, list[ft.Control]]:
+        """The sum, then the bills by part: to pay, standing, paid. A part with nothing
+        in it is not shown.
+        """
         if not data.bills and not data.standing:
             return "", [ft.Text(EMPTY_TEXT, color=theme.MUTED)]
         controls: list[ft.Control] = []

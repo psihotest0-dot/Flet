@@ -135,19 +135,23 @@ class ProjectPreview:
         self.attach_btn.disabled = not going
 
     def _on_tick(self, e) -> None:
+        """A file was taken out or put back: count again."""
         self._show_count()
         safe_update(self.dialog, self.count, self.attach_btn)
 
     def _on_attach(self, e) -> None:
+        """The button "Закачи"."""
         self._close(self.taken_out)
 
     def _close(self, answer: frozenset[str] | None) -> None:
+        """Give the answer and close; only the first one counts."""
         if not self.answer.done():
             self.answer.set_result(answer)
         close_dialog(self.dialog)
 
 
 def _heading(text: str) -> ft.Text:
+    """The title of a group of files."""
     return ft.Text(text, weight=ft.FontWeight.BOLD)
 
 

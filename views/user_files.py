@@ -122,9 +122,11 @@ class UserFilesView(ReadTab):
         self.data = listing
 
     async def fetch(self) -> UserFileList:
+        """The files Lili keeps, with what they take."""
         return await self.api_client.list_user_files()
 
     def render(self, data: UserFileList) -> tuple[str, list[ft.Control]]:
+        """One line for each file."""
         tiles = [self._tile(info) for info in data.files]
         return usage_label(data), tiles or [ft.Text(NO_FILES_TEXT, color=theme.MUTED)]
 
@@ -140,6 +142,7 @@ class UserFilesView(ReadTab):
         await self.load_proposals(sequence)
 
     def _show_disabled(self):
+        """The backend has the files off: say how they are turned on."""
         self.listing = UserFileList()
         self.usage.value = ""
         self.list_column.controls = []
@@ -151,6 +154,7 @@ class UserFilesView(ReadTab):
         )
 
     def _tile(self, info: UserFileInfo) -> ft.ListTile:
+        """One file: its name, size and time, and the buttons."""
         return ft.ListTile(
             leading=ft.Icon(ft.Icons.DESCRIPTION_OUTLINED),
             title=ft.Text(info.name),

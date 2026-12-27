@@ -154,6 +154,9 @@ TOAST_NOTICE = C.BLUE_GREY_700  # neither: something goes on, or there is nothin
 
 
 def _shade_of(color: str, look: Settings) -> Shade:
+    """The entry of ``SHADES``: "as the main one" and "as the letters" are looked up in
+    ``look``.
+    """
     if color == "plain":
         return Shade(SHADES[color].label, GROUNDS[look.background].letters)
     return SHADES[look.color if color == FOLLOW_MAIN else color]

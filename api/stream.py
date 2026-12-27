@@ -138,6 +138,7 @@ def _stream_error_text(data: str) -> str:
 
 
 def _sources_frame(data: str) -> list[StreamEvent]:
+    """``event: sources``; one that cannot be read still says that the stream is alive."""
     try:
         parsed = json.loads(data)
     except json.JSONDecodeError as e:
@@ -152,6 +153,7 @@ def _sources_frame(data: str) -> list[StreamEvent]:
 
 
 def _model_frame(data: str) -> list[StreamEvent]:
+    """``event: model``: who answered; one that cannot be read gives nothing."""
     # Who answered; a frame this client cannot read is not worth a failure.
     try:
         who = json.loads(data)
@@ -171,6 +173,7 @@ def _string_field(data: str, key: str) -> str | None:
 
 
 def _status_frame(data: str) -> list[StreamEvent]:
+    """``event: status``; an empty one still says that the stream is alive."""
     # What the reply is doing; a frame this client cannot read is not worth a failure, but
     # it still says the backend is alive.
     text = (_string_field(data, "status") or "").strip()
@@ -178,12 +181,16 @@ def _status_frame(data: str) -> list[StreamEvent]:
 
 
 def _noted_frame(data: str) -> list[StreamEvent]:
+    """``event: noted``; an empty one gives nothing."""
     # The event kept; a frame this client cannot read is not worth a failure.
     text = (_string_field(data, "noted") or "").strip()
     return [Noted(text)] if text else []
 
 
 def _replace_frame(data: str) -> list[StreamEvent]:
+    """``event: replace``; when it cannot be read, what was streamed stays on the
+    screen.
+    """
     # The stored answer; an unreadable frame leaves on screen what was streamed (the
     # history has the stored answer the next time it is read).
     text = _string_field(data, "content")
@@ -194,6 +201,7 @@ def _replace_frame(data: str) -> list[StreamEvent]:
 
 
 def _awaits_yes_frame(data: str) -> list[StreamEvent]:
+    """``event: awaits_yes``: only a plain ``true``, for its button sends "да"."""
     # ``{"awaits_yes": true}``; anything else asks for no buttons (a button sends "да",
     # so only the frame as the contract writes it may put one on the screen).
     try:
@@ -207,6 +215,7 @@ def _awaits_yes_frame(data: str) -> list[StreamEvent]:
 
 
 def _proposals_frame(data: str) -> list[StreamEvent]:
+    """``event: proposals``; one that is not a list gives nothing."""
     try:
         proposals = json.loads(data)
     except json.JSONDecodeError as e:

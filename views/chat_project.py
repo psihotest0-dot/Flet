@@ -101,6 +101,7 @@ class ChatProjectMixin:
         self._render_project()
 
     def _render_project(self) -> None:
+        """Draw the chip of the project; no project, no row."""
         project = self.code_project
         if project is None:
             self.project_row.controls = []

@@ -59,6 +59,7 @@ class ChatReadingMixin:
     """The line over the input while a document or a bill is being read."""
 
     def _build_reading_bar(self) -> ft.Container:
+        """The bar over the field, hidden, and what it is drawn from."""
         self._readings: list[Reading] = []
         self._reading_tick: asyncio.Future | None = None
         self.reading_rows = ft.Column(spacing=0, tight=True)
@@ -104,11 +105,13 @@ class ChatReadingMixin:
             self._show_readings()
 
     def _stop_reading_tick(self) -> None:
+        """Nothing is being read any more, or the window closes."""
         if self._reading_tick is not None:
             self._reading_tick.cancel()
             self._reading_tick = None
 
     async def _tick_readings(self) -> None:
+        """One clock for all the files: the seconds go on."""
         while True:
             await asyncio.sleep(TICK)
             self._show_readings()

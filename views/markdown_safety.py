@@ -91,6 +91,7 @@ def _fenced_parts(text: str):
 
 
 def _disarm_prose(text: str) -> str:
+    """Text outside the fenced blocks; inline code in it is only split invisibly."""
     out: list[str] = []
     position = 0
     for span in _CODE_SPAN.finditer(text):
@@ -102,6 +103,7 @@ def _disarm_prose(text: str) -> str:
 
 
 def _tag_attribute(tag: str, name: str) -> str:
+    """The value of an attribute of an ``<img>`` tag, "" when it has none."""
     found = re.search(_TAG_ATTR.format(name=name), tag, re.IGNORECASE)
     return (
         next((group for group in found.groups() if group is not None), "")
@@ -111,6 +113,7 @@ def _tag_attribute(tag: str, name: str) -> str:
 
 
 def _img_tag_as_link(match: re.Match) -> str:
+    """An ``<img>`` tag as a link to its ``src``, or only its name without one."""
     tag = match.group(0)
     alt = _tag_attribute(tag, "alt").replace("[", "(").replace("]", ")").strip()
     src = _tag_attribute(tag, "src").strip()
@@ -125,6 +128,9 @@ def _img_tag_as_link(match: re.Match) -> str:
 
 
 def _disarm_plain(text: str) -> str:
+    """Text without any code: each image becomes a link one can see. An escaped
+    ``\\![`` keeps its "!".
+    """
     text = _IMG_TAG.sub(_img_tag_as_link, text)
     out: list[str] = []
     position = 0

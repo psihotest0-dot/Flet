@@ -154,6 +154,7 @@ def setup_logging():
 
 
 def _attach_log_file():
+    """Write the log to ``app.log``: 1 MB a file, three older ones are kept."""
     logging.basicConfig(
         handlers=[
             RotatingFileHandler(
@@ -311,6 +312,7 @@ def build_window(page: ft.Page, settings: Settings) -> None:
         logger.info("Active chat session changed to %s", short_id(session_id))
 
     def show_unread(count: int) -> None:
+        """The badge of "Чат": how many messages wait in the other chats."""
         menu.set_badge(menu_badges.CHAT, menu_badges.chat_badge(count))
 
     def on_chat_message() -> None:
@@ -379,6 +381,7 @@ def build_window(page: ft.Page, settings: Settings) -> None:
     )
 
     def open_settings(e):
+        """The entry "Настройки": the dialog with the values of now."""
         settings_dialog.open(settings.base_url, settings.display_name)
 
     # What the last probe found: ``None`` until the first one has answered, then
@@ -462,6 +465,9 @@ def build_window(page: ft.Page, settings: Settings) -> None:
         safe_update(page, status_pill, offline_banner, insecure_banner)
 
     def set_status(is_healthy: bool):
+        """What the health poll found; a connection that is back reads again what was
+        missed.
+        """
         nonlocal healthy
         was_offline = healthy is False
         healthy = is_healthy
@@ -598,6 +604,7 @@ def build_window(page: ft.Page, settings: Settings) -> None:
     api_client.on_write = badge_watch.ask
 
     async def probe_backend() -> bool:
+        """Ask the client of now: a new Base URL may have been set since the last time."""
         # Saving a new Base URL points the same client at it, so the indicator
         # follows the new address on its next poll.
         return await api_client.check_health()
@@ -717,6 +724,7 @@ def build_window(page: ft.Page, settings: Settings) -> None:
     )
 
     def ensure_view(index: int) -> ft.Control:
+        """The view of a tab, built when it is first asked for and put into its slot."""
         view = views.get(index)
         if view is None:
             build = TABS[index].build
@@ -777,6 +785,7 @@ def build_window(page: ft.Page, settings: Settings) -> None:
         chat_view.offer_message(text)
 
     def fit_menu(e: ft.PageResizeEvent) -> None:
+        """A narrow window has a menu of icons only (``NARROW_BELOW``)."""
         menu.set_narrow(e.width < NARROW_BELOW)
 
     page.on_resize = fit_menu

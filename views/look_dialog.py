@@ -103,6 +103,7 @@ class LookDialog:
 
     # -------------------------------------------------------------- choices
     def _now(self) -> dict[str, str]:
+        """The fields the dialog changes, as they are now."""
         return {field: getattr(self.settings, field) for field in FIELDS}
 
     def _choose(self, **wanted: str) -> None:
@@ -117,12 +118,15 @@ class LookDialog:
         safe_update(self.dialog)
 
     def _on_names_change(self, e) -> None:
+        """The switch "Имената в цвета на всеки"."""
         self._choose(names_color=NAMES_OWN if self.names_switch.value else NAMES_MUTED)
 
     def _undo(self, e) -> None:
+        """ "Върни както беше": as when the dialog was opened."""
         self._choose(**self._before)
 
     def _use_defaults(self, e) -> None:
+        """ "Стандартни цветове", from ``LOOK``."""
         self._choose(**{field: LOOK[field][0] for field in FIELDS})
 
     # -------------------------------------------------------------- drawing
@@ -151,6 +155,7 @@ class LookDialog:
         self.your_sample_name.value = self.settings.display_name
 
     def _row(self, field: str) -> ft.Row:
+        """One line: what is coloured, the colour chosen and the dots."""
         title, about = PARTS[field]
         return ft.Row(
             [
@@ -239,6 +244,7 @@ class LookDialog:
     def _sample_message(
         name: ft.Text, text: str, color: str, bubble: str, side: ft.CrossAxisAlignment
     ) -> ft.Column:
+        """A message of the sample at the bottom of the dialog."""
         return ft.Column(
             [
                 name,

@@ -133,6 +133,7 @@ class GrafanaCard(ft.Container):
         self._show(False)
 
     def _show(self, running: bool, problem: str = "") -> None:
+        """Draw whether it runs, or the problem, and the buttons that fit."""
         self.icon.color = theme.OK if running else theme.FAINT
         self.state.value = problem or (RUNS_TEXT if running else STOPPED_TEXT)
         self.state.color = theme.PROBLEM if problem else theme.MUTED
@@ -156,6 +157,7 @@ class GrafanaCard(ft.Container):
         await self._run(stop=True)
 
     async def _run(self, stop: bool) -> None:
+        """Run the script (``stop``: with ``-Stop``) and look at the port again."""
         if self.busy:
             return
         path = grafana_script_path()

@@ -96,16 +96,19 @@ class WaysView(ReadTab):
         safe_update(self, self.only_row)
 
     async def _on_all(self, e) -> None:
+        """Back to all the answers, from the ones of one entry of the map."""
         self.filter_by(None)
         await self.load()
 
     async def fetch(self) -> list[WayLine]:
+        """The last ``MOST_ANSWERS`` answers, or those one entry took part in."""
         only = self.only
         return await self.api_client.list_ways(
             only.kind if only else None, only.id if only else None, MOST_ANSWERS
         )
 
     def render(self, data: list[WayLine]) -> tuple[str, list[ft.Control]]:
+        """One line for each answer."""
         if not data:
             return "", [muted(EMPTY_TEXT)]
         return answers_label(len(data)), [self._row(line) for line in data]
@@ -139,6 +142,7 @@ class WaysView(ReadTab):
         )
 
     def _row_color(self, message_id: str) -> str:
+        """The chosen answer stands out."""
         return theme.SELECTED if message_id == self.chosen else theme.CARD
 
     # ---------------------------------------------------------------- the map

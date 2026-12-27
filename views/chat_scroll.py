@@ -100,12 +100,14 @@ class ChatScrollMixin:
             self._settle_task = self.page_ref.run_task(self._settle_at_end, delay)
 
     def _stop_settling(self) -> None:
+        """The reader took over, or another chat was opened."""
         task = self._settle_task
         self._settle_task = None
         if task is not None and not task.done():
             task.cancel()
 
     def _is_settling(self) -> bool:
+        """Whether the jumps to the end still go on."""
         task = self._settle_task
         return task is not None and not task.done()
 
@@ -155,6 +157,9 @@ class ChatScrollMixin:
         self.page_ref.run_task(self._scroll_after_layout)
 
     async def _scroll_after_layout(self):
+        """One jump for all that came meanwhile, once the client has laid it out - and
+        only if the reader still follows the end.
+        """
         try:
             await asyncio.sleep(SCROLL_SETTLE_DELAY)
         finally:

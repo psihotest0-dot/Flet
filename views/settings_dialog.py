@@ -214,9 +214,11 @@ class SettingsDialog:
             safe_update(self.dialog, self.base_url_warning)
 
     def _cancel(self, e) -> None:
+        """Close it; nothing is changed."""
         close_dialog(self.dialog)
 
     def _save(self, e) -> None:
+        """Check the address, close and hand the clean values to ``on_save``."""
         url = self._validated_url()
         if url is None:
             return
@@ -237,6 +239,7 @@ class SettingsDialog:
 
     # ------------------------------------------------------------- user id
     async def _copy_user_id(self, e) -> None:
+        """The sign for "copied" shows only when it was."""
         if not await copy_text(self.page, self.user_id):
             return
         self.copy_btn.icon = ft.Icons.CHECK
@@ -281,6 +284,7 @@ class SettingsDialog:
             self._show_result(f"Няма връзка с {url}", theme.PROBLEM)
 
     def _set_checking(self, checking: bool) -> None:
+        """The wheel while the address is being tried."""
         self._checking = checking
         self.check_btn.disabled = checking
         self.check_progress.visible = checking
@@ -289,6 +293,7 @@ class SettingsDialog:
         safe_update(self.dialog, self.check_btn, self.check_progress, self.check_result)
 
     def _show_result(self, text: str, color: str) -> None:
+        """What the check of the address found."""
         self.check_result.value = text
         self.check_result.color = color
         self.check_result.visible = True

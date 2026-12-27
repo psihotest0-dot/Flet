@@ -104,6 +104,7 @@ async def read_conversation(
 
 
 def _words(query: str) -> list[str]:
+    """What is looked for, word by word, without the difference of case."""
     return plain_text(query).split()
 
 

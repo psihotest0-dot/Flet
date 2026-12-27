@@ -250,6 +250,7 @@ class MistakeBox(ft.Column):
         self.controls = [self.button, self.rows]
 
     def _chips(self, choices: list[WayFact], field: str) -> ft.Row:
+        """One line of choices; the one that is kept is marked."""
         chosen = getattr(self.mistake, field)
         return ft.Row(
             [
@@ -267,6 +268,7 @@ class MistakeBox(ft.Column):
         )
 
     def _on_open(self, e) -> None:
+        """The button "Тук сбърка" shows the choices and hides them."""
         self.rows.visible = not self.rows.visible
         safe_update(self, self.rows)
 
@@ -355,6 +357,7 @@ class WayMap(ft.Column):
         self.steps.controls = controls
 
     def _on_switch(self, e) -> None:
+        """The switch "Само това, което се включи"."""
         self._draw_steps()
         safe_update(self, self.steps)
 
@@ -382,6 +385,7 @@ class AnswerWayDialog:
 
 
 def _heading(text: str) -> ft.Text:
+    """The title of a part of the map."""
     return ft.Text(text, weight=ft.FontWeight.BOLD)
 
 

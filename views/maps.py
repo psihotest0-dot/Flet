@@ -75,6 +75,7 @@ class MapsView(ft.Container):
         self._draw()
 
     def _on_switch(self, e) -> None:
+        """The switch between "Инструменти" and "Отговори"."""
         self._draw()
 
     def _draw(self) -> None:

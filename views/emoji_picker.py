@@ -385,6 +385,7 @@ class EmojiPicker(ft.Container):
         )
 
     def _cells_for(self, category: str) -> list[ft.Control]:
+        """The cells of a category, made when it is first opened."""
         if category not in self._cells:
             self._cells[category] = [
                 ft.Container(
@@ -412,7 +413,9 @@ class EmojiPicker(ft.Container):
         safe_update(self, previous, current, self.grid)
 
     def _handle_category_click(self, e) -> None:
+        """Another category was chosen."""
         self.select_category(e.control.data)
 
     def _handle_emoji_click(self, e) -> None:
+        """An emoji was chosen: hand it over."""
         self._on_pick(e.control.data)

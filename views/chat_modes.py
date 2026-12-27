@@ -153,6 +153,7 @@ class ChatModesMixin:
         return {"mode": self.chat_mode} if self.chat_mode else {}
 
     def _show_mode(self) -> None:
+        """Draw the chip and the hint of the field for the mode that is chosen."""
         mode = self.chat_mode
         self.mode_chip.visible = mode is not None
         if mode is not None:

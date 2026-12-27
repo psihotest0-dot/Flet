@@ -121,9 +121,11 @@ class DiaryView(ReadTab):
         self._entry_controls: list[ft.Control] = []
 
     async def fetch(self) -> list[DiaryEntry]:
+        """The entries, the newest first."""
         return await self.api_client.list_diary()
 
     def render(self, data: list[DiaryEntry]) -> tuple[str, list[ft.Control]]:
+        """A card for each entry; an empty diary says when it is written in."""
         if not data:
             self._entry_controls = [ft.Text(EMPTY_TEXT, color=theme.MUTED)]
             return "", self._entry_controls
@@ -241,6 +243,7 @@ class DiaryView(ReadTab):
         await self.load()
 
     def _card(self, entry: DiaryEntry) -> ft.Container:
+        """The date and the kind, the words, what happened and what she took from it."""
         return ft.Container(
             padding=10,
             border_radius=8,

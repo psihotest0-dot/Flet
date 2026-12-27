@@ -102,6 +102,7 @@ def close_dialog(dialog: ft.DialogControl) -> None:
 
 
 def _service(page: ft.Page, service_type: type):
+    """The one service of its kind of a page (clipboard, links), made when needed."""
     per_page = _services.setdefault(page, {})
     service = per_page.get(service_type)
     if service is None:
@@ -226,6 +227,7 @@ def show_notice(page: ft.Page | None, message: str) -> None:
 
 
 def _show_toast(page: ft.Page | None, message: str, color: str) -> None:
+    """What the snackbars share."""
     open_dialog(
         page,
         ft.SnackBar(content=ft.Text(message, color=ft.Colors.WHITE), bgcolor=color),
@@ -383,6 +385,7 @@ class PollingTab:
     page_ref: ft.Page | None
 
     def _init_polling(self) -> None:
+        """The state of the mixin; the view calls it in its ``__init__``."""
         self._polling = False
         self._active = False
         self._load_task = None
@@ -422,6 +425,7 @@ class PollingTab:
             self._load_task = None
 
     def _stop_polling(self) -> None:
+        """The tab is not seen any more."""
         self._polling = False
         if self._poll_task is not None:
             self._poll_task.cancel()

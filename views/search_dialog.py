@@ -164,9 +164,11 @@ class SearchDialog:
 
     # -------------------------------------------------------------- the results
     def _on_query_change(self, e=None) -> None:
+        """Each letter searches in what is read already, with no request."""
         self._show()
 
     def _show(self) -> None:
+        """Draw what is found now and send it."""
         self._draw()
         safe_update(self.dialog, self.ring, self.status, self.rows)
 
@@ -180,11 +182,13 @@ class SearchDialog:
         self.status.color = theme.PROBLEM if self._nothing_read() else theme.MUTED
 
     def _nothing_read(self) -> bool:
+        """Whether every conversation failed: then there is nothing to search in."""
         return (
             not self._reading and self._failure is not None and not self.conversations
         )
 
     def _status_text(self, query: str, found: int) -> str:
+        """The line over the list: reading, how much is searched, how many found."""
         if self._reading:
             return READING_TEXT
         if self._nothing_read():
@@ -209,14 +213,17 @@ class SearchDialog:
         return text
 
     def _who_and_when(self, message: SearchedMessage) -> str:
+        """ "Ти · вчера 14:05"."""
         who = self.user_name if message.by_user else "Лили"
         return f"{who} · {when_label(message.when)}" if message.when else who
 
     @staticmethod
     def _title(conversation: Conversation) -> str:
+        """The name of the conversation, marked when it is in the archive."""
         return conversation.name + (" (архив)" if conversation.archived else "")
 
     def _row(self, found: Found, query: str) -> ft.ListTile:
+        """One message that was found; a click shows it among the ones around it."""
         conversation = found.conversation
         return ft.ListTile(
             leading=ft.Icon(
@@ -240,6 +247,7 @@ class SearchDialog:
 
     # --------------------------------------------------------- one that was found
     def _transcript(self, messages: tuple[SearchedMessage, ...]) -> str:
+        """Messages as one text, to read and copy."""
         return "\n\n".join(f"{self._who_and_when(m)}\n{m.text}" for m in messages)
 
     def show_found(self, found: Found, query: str) -> None:
@@ -305,6 +313,7 @@ class SearchDialog:
         self.page.run_task(self._scroll_to_found, column)
 
     async def _scroll_to_found(self, column: ft.Column) -> None:
+        """Bring the message into view once the client has laid the text out."""
         await asyncio.sleep(READER_SETTLE_DELAY)
         if not is_mounted(column):
             return

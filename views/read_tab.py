@@ -173,6 +173,7 @@ class ReadTab(ft.Container):
         await self.after_load(sequence)
 
     def _show_notice(self, text: str):
+        """The line over the list; an empty text hides it."""
         self.notice.value = text
         self.notice.visible = bool(text)
         safe_update(self, self.notice)

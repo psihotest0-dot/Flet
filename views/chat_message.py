@@ -300,6 +300,7 @@ class ChatMessage(ft.Column):
         await open_url(self.page_ref, url)
 
     async def _handle_regenerate(self, e):
+        """The button "Опитай отново"."""
         if self.on_regenerate and self.page_ref:
             self.page_ref.run_task(self.on_regenerate)
 
@@ -348,9 +349,11 @@ class ChatMessage(ft.Column):
         self._send_rating()
 
     async def _rate_up(self, e) -> None:
+        """The button 👍."""
         await self.rate(1)
 
     async def _rate_down(self, e) -> None:
+        """The button 👎."""
         await self.rate(-1)
 
     async def rate(self, value: int) -> None:
@@ -494,16 +497,20 @@ class ChatMessage(ft.Column):
         return self.yes_row.visible
 
     async def _answer_yes(self, e):
+        """The button "Да"."""
         await self._answer(YES_WORD)
 
     async def _answer_no(self, e):
+        """The button "Не"."""
         await self._answer(NO_WORD)
 
     async def _answer(self, word: str) -> None:
+        """Send the word of a button, once: the buttons go away with the first press."""
         if self.on_answer is not None and self.yes_row.visible:
             await self.on_answer(self, word)
 
     async def _answer_more(self, e):
+        """The button "Още от книгата" sends ``MORE_WORD``."""
         if self.on_answer is not None and self.more_btn.visible:
             await self.on_answer(self, MORE_WORD)
 
@@ -615,6 +622,7 @@ class ChatMessage(ft.Column):
 
     @staticmethod
     def _source_key(source) -> tuple:
+        """What makes two sources the same: the title and the passage."""
         source = as_source(source)
         return (source_title(source), source_snippet(source))
 

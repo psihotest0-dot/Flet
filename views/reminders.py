@@ -80,6 +80,7 @@ class RemindersView(ReadTab):
     OLD_BACKEND_TEXT = OLD_BACKEND_TEXT
 
     async def fetch(self) -> list[Reminder]:
+        """The reminders, the next one first."""
         return await self.api_client.list_reminders()
 
     async def after_load(self, sequence: int) -> None:
@@ -109,11 +110,13 @@ class RemindersView(ReadTab):
         safe_update(self, self.list_column)
 
     def render(self, data: list[Reminder]) -> tuple[str, list[ft.Control]]:
+        """A card for each; without any, an example of how one is made."""
         if not data:
             return "", [ft.Text(EMPTY_TEXT, color=theme.MUTED)]
         return reminders_label(len(data)), [self._card(r) for r in data]
 
     def _card(self, reminder: Reminder) -> ft.Container:
+        """The text, when it comes and the button that takes it away."""
         return card(
             ft.Row(
                 [
@@ -136,6 +139,7 @@ class RemindersView(ReadTab):
         )
 
     def _removed_card(self, reminder: Reminder) -> ft.Container:
+        """One that was taken away, with the button "Върни"."""
         return card(
             ft.Row(
                 [

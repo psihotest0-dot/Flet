@@ -162,6 +162,7 @@ class SideMenu(ft.Container):
         self._draw()
 
     def _entries_of(self, group: str) -> list[MenuEntry]:
+        """The entries of one group, in the order they were given."""
         return [entry for entry in self.entries if entry.group == group]
 
     # ------------------------------------------------------- what may change
@@ -208,6 +209,7 @@ class SideMenu(ft.Container):
         )
 
     def _draw(self) -> None:
+        """Set all that depends on the width, the open entry and the badges."""
         self.width = NARROW_MENU if self.narrow else WIDE_MENU
         self.lili_title.visible = not self.narrow
         advanced = self._entries_of(ADVANCED)
@@ -228,5 +230,6 @@ class SideMenu(ft.Container):
         )
 
     def _redraw(self) -> None:
+        """Draw the menu and send it."""
         self._draw()
         safe_update(self)

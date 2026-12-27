@@ -84,6 +84,7 @@ class ChatNewsMixin:
     """New messages in all the chats: the open one is drawn, the others are marked."""
 
     def _build_news_bar(self) -> ft.Row:
+        """The line "Ново в …" under the list of the chats, hidden for now."""
         return ft.Row(spacing=4, run_spacing=0, wrap=True, visible=False)
 
     # ---------------------------------------------------------------- the watch
@@ -97,10 +98,12 @@ class ChatNewsMixin:
         self._note_in_view()
 
     def _start_news_watch(self) -> None:
+        """Begin to look for news, unless that goes on already."""
         if self._news_task is None and self.page_ref is not None:
             self._news_task = self.page_ref.run_task(self._watch_news)
 
     def _stop_news_watch(self) -> None:
+        """The window closes."""
         if self._news_task is not None:
             self._news_task.cancel()
             self._news_task = None
@@ -110,6 +113,9 @@ class ChatNewsMixin:
         self._news_asked.set()
 
     async def _watch_news(self, *_args) -> None:
+        """Look every ``NEWS_INTERVAL``; while it fails, ever more rarely
+        (``NEWS_MAX_INTERVAL``) and with one line in the log.
+        """
         delay = NEWS_INTERVAL
         failed = False
         while True:

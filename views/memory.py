@@ -187,10 +187,12 @@ class MemoryCard(ft.Container):
 
     @staticmethod
     def _importance_label(memory) -> str:
+        """ "Важност 3", or nothing when the memory has none."""
         return "" if memory.importance is None else f"Важност {memory.importance}"
 
     # ------------------------------------------------------------- edit state
     def _set_editing(self, editing: bool):
+        """Go between reading the memory and changing it."""
         self.content_text_container.visible = not editing
         self.content_field_container.visible = editing
         self.importance_text.visible = not editing
@@ -222,10 +224,12 @@ class MemoryCard(ft.Container):
         )
 
     def _edit(self, e):
+        """The button that begins a change."""
         self._reset_fields()
         self._set_editing(True)
 
     def _cancel(self, e):
+        """Drop the change; a card kept only for it (its memory is off the list) goes."""
         if self.view.is_kept_only_for_its_edit(self):
             self.view.remove_card(self)
             return
@@ -254,6 +258,7 @@ class MemoryCard(ft.Container):
         )
 
     async def _save(self, e):
+        """Send the change, unless nothing is changed or it is too large."""
         if self._saving or not self.memory.id:
             return
 
@@ -304,6 +309,9 @@ class MemoryCard(ft.Container):
         self._set_editing(False)
 
     async def _activate(self, e):
+        """Make a memory that waits an active one; what is typed in an open change
+        stays.
+        """
         if not self.memory.id:
             return
         try:
@@ -329,6 +337,7 @@ class MemoryCard(ft.Container):
         show_snackbar(self.view.page_ref, "Споменът е активиран!", success=True)
 
     async def _delete(self, e):
+        """Delete the memory after a yes; a 404 means it is gone already."""
         if not self.memory.id:
             return
         confirmed = await confirm_dialog(
@@ -592,6 +601,7 @@ class MemoryView(ft.Container):
             self.page_ref.run_task(self._reload_after_approval)
 
     async def _reload_after_approval(self):
+        """An approved proposal is a new memory or a new rule."""
         await self.load_memories()
         await self.load_rules()
 
@@ -617,6 +627,7 @@ class MemoryView(ft.Container):
         safe_update(self, self.style_tile)
 
     def _rule_tile(self, rule) -> ft.ListTile:
+        """One rule, or one note on how we talk, with its button for deleting."""
         return ft.ListTile(
             title=ft.Text(rule.key),
             subtitle=ft.Text(rule.value, selectable=True),
@@ -677,6 +688,7 @@ class MemoryView(ft.Container):
         close_dialog(self.new_dialog)
 
     def _show_new_error(self, message: str):
+        """Why the new memory was not taken, under its field."""
         self.new_content_field.error = message
         safe_update(self.new_dialog, self.new_content_field)
 

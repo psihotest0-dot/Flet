@@ -327,9 +327,11 @@ class FilesView(PollingTab, ft.Container):
 
     # -------------------------------------------------------------- lifecycle
     def _load_job(self):
+        """For ``PollingTab``: the whole list."""
         return self.initial_load
 
     def _poll_job(self):
+        """For ``PollingTab``: the files that are still being processed."""
         return self.poll_statuses
 
     # ------------------------------------------------------------------- data
@@ -358,6 +360,7 @@ class FilesView(PollingTab, ft.Container):
 
     # ---------------------------------------------------------- filter, sort
     def _shown(self) -> list[IngestedFile]:
+        """What the search, the filters and "Подреди" leave, in their order."""
         _label, column, ascending = SORTS[self.sort_dropdown.value or DEFAULT_SORT]
         return visible_files(
             self.files,
@@ -369,6 +372,7 @@ class FilesView(PollingTab, ft.Container):
         )
 
     def _filtering(self) -> bool:
+        """Whether anything is left out: only then the count says "N от M"."""
         return bool(
             (self.search_field.value or "").strip()
             or (self.category_filter.value or FILTER_ALL) != FILTER_ALL
@@ -376,12 +380,14 @@ class FilesView(PollingTab, ft.Container):
         )
 
     def _count_label(self, shown: int) -> str:
+        """ "112 файла", or "Показани 3 от 112" while something is left out."""
         total = len(self.files)
         if self._filtering():
             return f"Показани {shown} от {total}"
         return files_label(total)
 
     def _on_filter_change(self, _e=None):
+        """The search, a filter or "Подреди": drawn from what is read already."""
         self.update_list()
 
     def _apply_status(self, file_id: str, updated) -> None:

@@ -53,6 +53,9 @@ def sources_line(sources) -> str:
 
 
 def _message_markdown(message: ExportedMessage) -> str:
+    """One message: who, when, which model and rating, the text, and what is
+    unfinished.
+    """
     head = [f"**{message.sender}**"]
     if message.created_at is not None:
         head.append(full_label(message.created_at))

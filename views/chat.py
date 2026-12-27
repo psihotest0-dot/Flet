@@ -533,6 +533,7 @@ class ChatView(
             task.cancel()
 
     def _cancel_running_tasks(self):
+        """Another chat, or the window closes: what is being read for this one stops."""
         self._cancel_stream()
         self._stop_settling()
         if self._load_task is not None:
@@ -571,6 +572,7 @@ class ChatView(
         self._focus_input()
 
     def _set_streaming_ui(self, streaming: bool):
+        """ "Спри" in the place of "Изпрати" while an answer is being written."""
         self.send_btn.visible = not streaming
         self.stop_btn.visible = streaming
         self.stop_btn.disabled = False
@@ -1137,6 +1139,7 @@ class ChatView(
             self.page_ref.run_task(self._request_input_focus)
 
     async def _request_input_focus(self) -> None:
+        """Wait for the client to take the focus; a failure costs only a click."""
         # Its own task: the call waits for the client's answer, and nothing that
         # matters (sending a message) may wait for that.
         if not is_mounted(self.input_field):

@@ -190,6 +190,7 @@ class Settings(BaseModel):
     @field_validator("cloud_modes", mode="before")
     @classmethod
     def _validate_cloud_modes(cls, value: Any) -> dict[str, str]:
+        """Only ``cloud`` and ``home`` are kept: a chat without an entry is "auto"."""
         if not isinstance(value, dict):
             return {}
         return {
@@ -201,6 +202,7 @@ class Settings(BaseModel):
     @field_validator("project_skips", mode="before")
     @classmethod
     def _validate_project_skips(cls, value: Any) -> dict[str, list[str]]:
+        """Folder -> the paths that are texts; anything else is left out."""
         if not isinstance(value, dict):
             return {}
         return {
@@ -212,12 +214,14 @@ class Settings(BaseModel):
     @field_validator(*LOOK, mode="before")
     @classmethod
     def _validate_look(cls, value: Any, info: ValidationInfo) -> str:
+        """An unknown theme or colour becomes the default one of ``LOOK``."""
         default, choices = LOOK[info.field_name or ""]
         return value if value in choices else default
 
     @field_validator("window_width", "window_height", mode="before")
     @classmethod
     def _validate_window_side(cls, value: Any, info: ValidationInfo) -> int:
+        """A size no window can have (or no number) becomes the standard one."""
         side = 0 if info.field_name == "window_width" else 1
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return WINDOW_SIZE[side]
@@ -228,27 +232,32 @@ class Settings(BaseModel):
     @field_validator("window_maximized", mode="before")
     @classmethod
     def _validate_window_maximized(cls, value: Any) -> bool:
+        """Only a plain ``true``."""
         return value is True
 
     @field_validator("base_url", mode="before")
     @classmethod
     def _validate_base_url(cls, value: Any) -> str:
+        """An empty address is the default one."""
         return _clean_str(value) or DEFAULT_BASE_URL
 
     @field_validator("display_name", mode="before")
     @classmethod
     def _validate_display_name(cls, value: Any) -> str:
+        """Cut to ``MAX_DISPLAY_NAME_CHARS``; an empty name is the default one."""
         name = _clean_str(value)
         return name[:MAX_DISPLAY_NAME_CHARS].strip() if name else DEFAULT_DISPLAY_NAME
 
     @field_validator("user_id", "session_id", mode="before")
     @classmethod
     def _validate_optional_id(cls, value: Any) -> str | None:
+        """An empty id is none."""
         return _clean_str(value)
 
     @field_validator("chat_sessions", "archived_chats", mode="before")
     @classmethod
     def _validate_chat_sessions(cls, value: Any) -> list[dict]:
+        """Also the lists of old and hand-edited files."""
         return _coerce_chat_sessions(value)
 
 

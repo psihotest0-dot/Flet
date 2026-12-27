@@ -461,6 +461,7 @@ def hide_secrets(text: str) -> tuple[str, int]:
 
 
 def _is_test(path: PurePosixPath) -> bool:
+    """The tests are left out: they repeat the code they test."""
     return (
         any(part.lower() in TEST_FOLDERS for part in path.parts[:-1])
         or path.name.startswith("test_")
@@ -469,6 +470,7 @@ def _is_test(path: PurePosixPath) -> bool:
 
 
 def _skipped_folder(folder: Path) -> bool:
+    """Hidden folders, other people's packages and virtual environments."""
     return (
         folder.name.startswith(".")
         or folder.name.lower() in SKIPPED_FOLDERS
@@ -521,6 +523,7 @@ def _git_files(root: Path) -> list[str] | None:
 
 
 def _walked_files(root: Path) -> Iterator[str]:
+    """The ``*.py`` files of a folder without git, at most ``MAX_SEEN`` names seen."""
     seen = 0
     for folder, folders, names in os.walk(root):
         seen += len(folders) + len(names)
@@ -580,6 +583,7 @@ def folder_stamp(folder: str) -> str:
 
 
 def _folder(folder: str) -> Path:
+    """The folder as a path; :class:`ProjectNotRead` when it is not there."""
     root = Path(folder)
     if not root.is_dir():
         raise ProjectNotRead(NOT_READ_TEXT)
@@ -587,6 +591,9 @@ def _folder(folder: str) -> Path:
 
 
 def _digest_of(parts: Iterable[str]) -> str:
+    """Changes with the files and with the reader (``READER_VERSION``): a new reader
+    sends every project again.
+    """
     digest = hashlib.sha256(READER_VERSION.encode())
     for part in parts:
         digest.update(b"\0" + part.encode("utf-8", "replace"))
@@ -594,6 +601,7 @@ def _digest_of(parts: Iterable[str]) -> str:
 
 
 def _text_of(path: Path) -> str | None:
+    """The text of a file as Python reads it; ``None`` when it is not a text."""
     raw = path.read_bytes()
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)

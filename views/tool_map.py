@@ -231,10 +231,12 @@ class ToolMapView(ReadTab):
         )
 
     async def fetch(self) -> ToolMap:
+        """The map for the period that is chosen."""
         _label, days = PERIODS[self.period.value]
         return await self.api_client.get_tool_map(days)
 
     def render(self, data: ToolMap) -> tuple[str, list[ft.Control]]:
+        """The groups, with the entries the filter leaves."""
         keeps = CHOICES[self.choice.value].keeps
         controls: list[ft.Control] = []
         for group in data.groups:
@@ -294,9 +296,13 @@ class ToolMapView(ReadTab):
         )
 
     def _on_open(self, key: tuple[str, str], is_open: bool) -> None:
+        """Remember which entries are open: they stay so when the map is read again."""
         (self._open.add if is_open else self._open.discard)(key)
 
     def _details(self, entry: MapEntry, look: StateLook) -> list[ft.Control]:
+        """What an open entry says: the way to it, the counts and what the review
+        found.
+        """
         lines = [
             (entry.road and f"Как се стига дотук: {entry.road}", None),
             (results_line(entry), None),

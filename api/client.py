@@ -157,6 +157,7 @@ class APIClient:
     def __init__(self, base_url: str, user_id: str | None):
         """``user_id`` goes with every request as ``X-User-ID``.
 
+        It is set once, for the streams too: another ``user_id`` needs another client.
         ``None`` is only for probing an address (``check_health``): the id is the one key
         to the history, and the address may not be the user's backend at all.
         """
@@ -182,6 +183,7 @@ class APIClient:
             self._tell_of_write()
 
     def _tell_of_write(self) -> None:
+        """Call ``on_write``, if anybody listens."""
         if self.on_write is not None:
             self.on_write()
 
@@ -415,6 +417,7 @@ class APIClient:
 
     @staticmethod
     def _book_path(session_id: str) -> str:
+        """The path of the pinned book; the id is quoted, it is not ours to trust."""
         return f"{SESSIONS_PATH}{quote(session_id, safe='')}/book"
 
     async def get_session_book(self, session_id: str) -> SessionBook | None:
@@ -450,6 +453,7 @@ class APIClient:
 
     @staticmethod
     def _project_path(session_id: str) -> str:
+        """The path of the project of code of a conversation."""
         return f"{SESSIONS_PATH}{quote(session_id, safe='')}/project"
 
     async def get_session_project(self, session_id: str) -> CodeProject | None:
@@ -692,6 +696,7 @@ class APIClient:
         return await self._decide_proposal(proposal_id, "reject")
 
     async def _decide_proposal(self, proposal_id: int, verb: str) -> Proposal:
+        """What approving and rejecting share; ``verb`` is the end of the path."""
         # An approved memory is embedded like one written by hand.
         response = await self.client.post(
             f"/proposals/{proposal_id}/{verb}", timeout=EMBEDDING_TIMEOUT
@@ -710,7 +715,10 @@ class APIClient:
         return UserFileList(**response.json())
 
     async def get_user_file(self, name: str, previous: bool = False) -> UserFile:
-        """The whole text of a file, or of the version a replacement took the place of."""
+        """The whole text of a file, or of the version a replacement took the place of.
+
+        The name is quoted whole: a ``/`` in it cannot make another path of it.
+        """
         params = {"version": "previous"} if previous else None
         response = await self._get(f"{FILES_PATH}{quote(name, safe='')}", params=params)
         return UserFile(**response.json())

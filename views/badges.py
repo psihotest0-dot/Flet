@@ -132,6 +132,7 @@ def status_badges(data: SystemStatus) -> Badges:
 
 
 async def _read_waiting(client: APIClient) -> tuple[list[Proposal], list[Memory]]:
+    """What waits for a yes: the proposals and the memories not active yet."""
     return await client.list_proposals(), await client.list_memories(MEMORY_CANDIDATE)
 
 
@@ -202,6 +203,7 @@ class BadgeWatch:
             self._show(TAKES[label](data))
 
     def _show(self, badges: Badges) -> None:
+        """Draw the badges that one list gives."""
         for label, badge in badges.items():
             self.show(label, badge)
 
@@ -224,6 +226,7 @@ class BadgeWatch:
                     self._due[source.name] = 0.0
 
     async def _read_due(self, now: float) -> None:
+        """Read the lists whose time has come, at once; one that is missing never."""
         due = [
             source
             for source in SOURCES

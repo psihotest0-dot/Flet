@@ -166,29 +166,37 @@ class ProposalCard(ft.Container):
         )
 
     async def _toggle_text(self, e):
+        """Show the whole text of a write to a file, or hide it."""
         self.full_text.visible = not self.full_text.visible
         self.show_text_btn.content = HIDE_TEXT if self.full_text.visible else SHOW_TEXT
         safe_update(self, self.full_text, self.show_text_btn)
 
     async def _approve(self, e):
+        """The button "Запази"."""
         await self._decide(True)
 
     async def _reject(self, e):
+        """The button "Откажи"."""
         await self._decide(False)
 
     def _set_busy(self, busy: bool):
+        """No second press while the answer is on its way."""
         self._busy = busy
         self.approve_btn.disabled = busy
         self.reject_btn.disabled = busy
         safe_update(self, self.buttons)
 
     def _show_result(self, text: str):
+        """What came of it, in the place of the buttons."""
         self.buttons.visible = False
         self.result.value = text
         self.result.visible = True
         safe_update(self, self.buttons, self.result)
 
     async def _decide(self, approve: bool):
+        """Send the answer. Decided elsewhere already (404, 409) is said and closes the
+        card; one that cannot be carried out (422) leaves it open.
+        """
         if self._busy:
             return
         self._set_busy(True)
@@ -230,6 +238,7 @@ class ProposalCard(ft.Container):
         self._tell_owner(approve)
 
     def _tell_owner(self, approve: bool):
+        """Call ``on_decided``, if anybody listens."""
         # Not ``_notify``: Flet calls a control's ``_notify`` on every property change.
         if self.on_decided is not None:
             self.on_decided(self.proposal, approve)

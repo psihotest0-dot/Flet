@@ -104,6 +104,7 @@ class ChatBookMixin:
         self._render_book()
 
     def _render_book(self) -> None:
+        """Draw the chip of the pinned book; no book, no row."""
         book = self.pinned_book
         if book is None:
             self.book_row.controls = []

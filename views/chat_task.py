@@ -44,6 +44,7 @@ class ChatTaskMixin:
     """The bar of the task the server walks in the open conversation."""
 
     def _build_task_bar(self) -> ft.Container:
+        """The bar over the field, hidden: what the task is and how far it is."""
         self.task_text = ft.Text(
             "", size=13, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS
         )
@@ -70,6 +71,7 @@ class ChatTaskMixin:
         self._task_watch = self.page_ref.run_task(self._watch_task, self.session_id)
 
     def _stop_task_watch(self) -> None:
+        """Another chat, or the window closes: the bar goes too."""
         if self._task_watch is not None:
             self._task_watch.cancel()
             self._task_watch = None
@@ -142,6 +144,7 @@ class ChatTaskMixin:
             await self.refresh_open_chat()
 
     def _show_task(self, plan: TaskPlan | None) -> None:
+        """Draw the bar for ``plan``; ``None`` hides it."""
         self.task_bar.visible = plan is not None
         if plan is not None:
             self.task_text.value = task_line(plan)
