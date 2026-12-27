@@ -377,6 +377,19 @@ def _settings_from_backup() -> Settings | None:
     return settings if settings.user_id else None
 
 
+def _completed(settings: Settings, backup: Settings) -> Settings:
+    """``settings`` with what they lack taken from the last good copy.
+
+    What the file itself says wins: it is newer than the copy.
+    """
+    said = {
+        name: getattr(settings, name)
+        for name in settings.model_fields_set
+        if getattr(settings, name) not in (None, "", [], {})
+    }
+    return backup.model_copy(update=said)
+
+
 def _use_restored(settings: Settings) -> Settings:
     """Make the settings from ``settings.json.bak`` the current ones."""
     # Only the first 8 characters, like everywhere else in the log.
@@ -397,10 +410,13 @@ def load_settings() -> Settings:
     ``session_id`` are what keep the chat, memory and file history reachable on
     the backend. The file is therefore repaired in place whenever possible and
     only moved aside when it holds no recoverable data at all. Before starting
-    without a ``user_id`` the last good copy (``settings.json.bak``) is tried.
+    without a ``user_id`` the last good copy (``settings.json.bak``) is tried, also
+    when the file is gone or holds everything but the ``user_id``.
     """
     if not SETTINGS_FILE.exists():
-        return Settings()
+        restored = _settings_from_backup()
+        # Neither of the two: the very first start.
+        return Settings() if restored is None else _use_restored(restored)
 
     try:
         text = SETTINGS_FILE.read_text(encoding="utf-8-sig")
@@ -418,10 +434,10 @@ def load_settings() -> Settings:
     if data is None:
         salvaged = _salvage_fields(text)
         _backup_broken_settings()
+        restored = _settings_from_backup()
         if not salvaged.get("user_id"):
             # An empty or zeroed file (a power cut right after a save) or one whose
             # user_id cannot be read: the last good copy keeps the identity.
-            restored = _settings_from_backup()
             if restored is not None:
                 return _use_restored(restored)
         if not salvaged:
@@ -433,6 +449,10 @@ def load_settings() -> Settings:
             return Settings()
         # The ids outlived the document: keep them instead of minting new ones.
         settings = Settings(**salvaged)
+        if restored is not None and restored.user_id == settings.user_id:
+            # The same person: the copy has the other chats, whose ids are the only
+            # keys to them, and the look.
+            settings = _completed(settings, restored)
         # Only the first 8 characters, like everywhere else in the log: the full
         # ids are the key to the history and stay in settings.json.
         logger.warning(
@@ -455,6 +475,12 @@ def load_settings() -> Settings:
         # The file is still kept for the user, next to the restored one.
         _backup_broken_settings()
         return _use_restored(restored)
+
+    if not settings.user_id:
+        # Readable, but without the key to the history (edited by hand, half copied).
+        restored = _settings_from_backup()
+        if restored is not None:
+            return _use_restored(_completed(settings, restored))
 
     if repaired:
         logger.warning(

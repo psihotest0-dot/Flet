@@ -615,3 +615,71 @@ def test_the_size_of_the_window_is_one_a_window_can_have(stored, wanted):
         settings.window_maximized,
     ) == wanted
     assert settings.user_id == "user-1"
+
+
+def _known() -> Settings:
+    return Settings(
+        user_id=ORIGINAL_USER_ID,
+        session_id="s-1",
+        chat_sessions=[{"id": "s-1", "name": "Чат 1"}, {"id": "s-2", "name": "Чат 2"}],
+        color="teal",
+    )
+
+
+def test_a_file_that_is_gone_comes_back_from_the_copy(mock_settings_file):
+    _remember(_known())
+    mock_settings_file.unlink()
+
+    assert load_settings() == _known()
+    assert load_settings() == _known(), "it is written down again"
+
+
+def test_the_first_start_has_neither_a_file_nor_a_copy(mock_settings_file):
+    assert load_settings() == Settings()
+    assert not mock_settings_file.exists()
+
+
+@pytest.mark.parametrize("text", ["{}", '{"user_id": ""}', '{"user_id": null}'])
+def test_a_readable_file_without_a_user_id_takes_the_copy(mock_settings_file, text):
+    _remember(_known())
+    mock_settings_file.write_text(text, encoding="utf-8")
+
+    assert load_settings() == _known()
+
+
+def test_what_a_file_without_a_user_id_says_is_kept(mock_settings_file):
+    _remember(_known())
+    mock_settings_file.write_text(
+        '{"base_url": "http://127.0.0.1:9000", "session_id": "s-2"}', encoding="utf-8"
+    )
+
+    settings = load_settings()
+
+    assert settings.user_id == ORIGINAL_USER_ID
+    assert settings.base_url == "http://127.0.0.1:9000"
+    assert settings.session_id == "s-2"
+    assert settings.chat_sessions == _known().chat_sessions
+
+
+def test_a_broken_file_of_the_same_person_keeps_the_other_chats(mock_settings_file):
+    _remember(_known())
+    text = mock_settings_file.read_text(encoding="utf-8").rstrip()
+    mock_settings_file.write_text(
+        text.replace('"s-1"', '"s-2"', 1).removesuffix("}"), encoding="utf-8"
+    )
+
+    settings = load_settings()
+
+    assert settings.session_id == "s-2", "the file is newer than the copy"
+    assert settings.chat_sessions == _known().chat_sessions
+    assert settings.color == "teal"
+
+
+def test_a_broken_file_of_another_person_takes_nothing_of_the_copy(mock_settings_file):
+    _remember(_known())
+    mock_settings_file.write_text('{"user_id": "u-2", broken', encoding="utf-8")
+
+    settings = load_settings()
+
+    assert settings.user_id == "u-2"
+    assert settings.chat_sessions == []
