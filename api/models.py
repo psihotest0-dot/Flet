@@ -593,12 +593,27 @@ class StatusCheck(BaseModel):
     detail: str = ""
 
 
+class RunningCode(BaseModel):
+    """The commit the running backend was built from.
+
+    ``uncommitted`` says that the folder had changes which are in no commit.
+    """
+
+    commit: str = ""
+    committed_at: datetime | None = None
+    uncommitted: bool = False
+
+
 class SystemStatus(BaseModel):
-    """``GET /system/status``: when the server started and its checks, in order."""
+    """``GET /system/status``: when the server started and its checks, in order.
+
+    ``code`` is absent when the backend was built outside git, or is older than it.
+    """
 
     started_at: datetime | None = None
     checked_at: datetime | None = None
     checks: list[StatusCheck] = []
+    code: RunningCode | None = None
 
 
 class OracleDecision(BaseModel):
@@ -638,6 +653,9 @@ class OracleDecision(BaseModel):
     # label are those of the answer it repeats, ``mode`` is the mode of this call,
     # and attempts, tokens and latency are 0. Omitted on a row the model was asked for.
     served_from: str | None = None
+    # The program of the bot that asked ("trader", "observer", "paper3", "fractional"), by
+    # the name it gave; omitted when it gave none and on rows from before 2026-12-27.
+    caller: str | None = None
 
 
 class OracleDecisionPage(BaseModel):

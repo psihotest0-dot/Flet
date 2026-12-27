@@ -65,6 +65,7 @@ from views.reminders import (
 from views.system_status import (
     ALL_OK_TEXT,
     SystemStatusView,
+    started_line,
     state_icon,
 )
 from views.system_status import (
@@ -924,7 +925,20 @@ async def test_the_state_tab_shows_each_check_and_when_the_server_started(mock_p
         "няма бекъп",
     ]
     assert shown[-1].startswith("Сървърът работи от ")
+    assert "код" not in shown[-1], "an older backend does not say its commit"
     assert view.count.value.startswith("1 проблем")
+
+
+def test_the_state_tab_names_the_code_that_runs():
+    code = {"commit": "0095ae1", "committed_at": "2026-12-27T12:41:56Z"}
+    line = started_line(SystemStatus(**STATUS, code=code))
+    assert line.startswith("Сървърът работи от 06.12.2026")
+    assert " · код 0095ae1 от 27.12.2026 " in line
+    assert "git" not in line
+
+    changed = started_line(SystemStatus(**STATUS, code=code | {"uncommitted": True}))
+    assert changed.endswith("и промени, които не са в git")
+    assert started_line(SystemStatus()) == ""
 
 
 @pytest.mark.asyncio

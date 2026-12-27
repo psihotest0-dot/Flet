@@ -185,6 +185,7 @@ The data the backend sends and takes, as pydantic models (`docs/openapi.yaml`).
 - **`Bills`** — `GET /v1/bills`: the kept bills, newest first (`truncated` when the backend has more than it lists), and the standing bills.
 - **`Reminder`** — A kept reminder: `next` is when it is sent next, in words as the chat says it; `repeat` is empty for one sent once.
 - **`StatusCheck`** — A line of the state of the system: `state` is `ok`, `problem` or `off`.
+- **`RunningCode`** — The commit the running backend was built from.
 - **`SystemStatus`** — `GET /system/status`: when the server started and its checks, in order.
 - **`OracleDecision`** — One line of the Oracle journal: what the trading bot asked and what came back.
 - **`OracleDecisionPage`** — A page of the journal, newest first.
@@ -960,14 +961,15 @@ Memory view component for managing AI agent memory.
 The "Бот" tab: the journal of what the trading bot asked the Oracle.
 
 - `verdict_cell(decision)` — `(label, colour, tooltip)` of the verdict column.
-- `mode_cell(mode)` — `(label, tooltip)` of the mode column; an unknown mode is shown as it came.
+- `mode_cell(mode, caller)` — `(label, tooltip)` of the mode column, with who asked: "активен · paper3".
 - `format_time(value)` — The time of a decision in the reader's own time zone.
 - `format_latency(milliseconds)` — How long the model took: "740 ms", "1.1 s"; empty when it is not known.
 - `latency_cell(decision)` — `(text, tooltip)` of the "Отговор след" column.
 - `reason_text(decision)` — What the reason column says: the model's reason, or why there is no verdict.
 - `decision_details(decision)` — The tooltip of a row: the ids to find it in the logs, and how it was made.
 - **`Progress`** — Where the evaluation stands: counts only, never how a trade ended.
-  - `availability` — Share of the signals that got a final answer; `None` before any signal.
+  - `availability` — Share of the signals that got a reply (a `HOLD` is one); `None` before any.
+  - `replied` — The signals the model said something about: `APPROVE`, `VETO` or `HOLD`.
   - `reached` — Whether every bar of the pre-registered minimum is met.
 - `count_progress(decisions)` — Count the journal the way the bot's judge does (`judge-oracle`).
 - `active_note_text(progress)` — The line under the counters about the active-mode questions, which they do not count.
@@ -1163,7 +1165,8 @@ The tab "Състояние": what of the system works (the backend's P102, `GET
 - `state_icon(check)` — The icon and its color for the state of a check (an unknown state is a problem).
 - `problems(status)` — How many checks found something that should work and does not.
 - `count_line(status)` — The count line: "всичко работи" or "2 проблема", with when it was checked.
-- `started_line(status)` — Since when the server runs; empty when it does not say.
+- `started_line(status)` — Since when the server runs and with which code; empty when it does not say.
+- `code_text(code)` — The commit the backend was built from ("код 0095ae1 от …"); empty for none.
 - `check_card(check)` — The card of a check: its icon, its name and what it found.
 - **`SystemStatusView`** — The tab with the state of the system, and the button of Grafana.
   - `async load(*_args)` — The checks of the backend and, on its own, whether Grafana runs.

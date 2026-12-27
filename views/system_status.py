@@ -15,7 +15,13 @@ import asyncio
 import flet as ft
 
 from api.client import APIClient
-from api.models import STATUS_OFF, STATUS_OK, StatusCheck, SystemStatus
+from api.models import (
+    STATUS_OFF,
+    STATUS_OK,
+    RunningCode,
+    StatusCheck,
+    SystemStatus,
+)
 from views import theme
 from views.grafana import GrafanaCard
 from views.read_tab import ReadTab, card
@@ -58,12 +64,25 @@ def count_line(status: SystemStatus) -> str:
 
 
 def started_line(status: SystemStatus) -> str:
-    """Since when the server runs; empty when it does not say."""
-    return (
-        f"Сървърът работи от {full_label(status.started_at)}"
-        if status.started_at
-        else ""
-    )
+    """Since when the server runs and with which code; empty when it does not say."""
+    parts = []
+    if status.started_at:
+        parts.append(f"Сървърът работи от {full_label(status.started_at)}")
+    if code := code_text(status.code):
+        parts.append(code)
+    return " · ".join(parts)
+
+
+def code_text(code: RunningCode | None) -> str:
+    """The commit the backend was built from ("код 0095ae1 от …"); empty for none."""
+    if code is None or not code.commit:
+        return ""
+    text = f"код {code.commit}"
+    if code.committed_at:
+        text += f" от {full_label(code.committed_at)}"
+    if code.uncommitted:
+        text += " и промени, които не са в git"
+    return text
 
 
 def check_card(check: StatusCheck) -> ft.Container:

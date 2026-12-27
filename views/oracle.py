@@ -36,7 +36,9 @@ STATUS_FAILED = "failed"
 # The evaluation of the Oracle is pre-registered in the bot's repo
 # (docs/oracle-provider-task.md, section 5): only shadow-mode signals from the
 # day the Oracle was switched on count, probes do not, and there is no verdict
-# before 30 APPROVE and 30 VETO with a final answer and 80 % availability. A new
+# before 30 APPROVE and 30 VETO with a final answer and 80 % availability. The
+# availability is about the backend and the model being there: a HOLD is a reply (the
+# bot's judge, oracle/judge.py, count()), only a signal with no reply lowers it. A new
 # model or prompt starts a new period - change EVALUATION_START then, by hand.
 EVALUATION_START = datetime(2026, 11, 6, 16, 0, tzinfo=UTC)
 SHADOW_MODE = "shadow"
@@ -61,7 +63,8 @@ VERDICTS = {
     "HOLD": (
         "HOLD",
         theme.ATTENTION,
-        "Моделът не дава окончателен отговор; ботът пита пак на следващия такт.",
+        "Моделът не дава окончателен отговор; ботът може да попита пак, докато "
+        "сигналът важи.",
     ),
 }
 FAILED_VERDICT = (
@@ -81,13 +84,21 @@ SERVED = {
     "cache": (
         "от кеша",
         "Моделът не е питан за този ред: вердиктът е на отговор, даден преди малко "
-        "за същия сигнал (обикновено в другия режим).",
+        "за същия сигнал (обикновено на друг контейнер на бота).",
     ),
     "joined": (
         "общ отговор",
         "Моделът не е питан за този ред: заявката е изчакала отговора на същия "
-        "сигнал, който вече е бил на път (обикновено в другия режим).",
+        "сигнал, който вече е бил на път (обикновено от друг контейнер на бота).",
     ),
+}
+
+# The programs of the bot that ask (``caller``) -> what each of them is.
+CALLERS = {
+    "trader": "цикълът на бота със симулирани поръчки",
+    "observer": "наблюдателят: следи стотици акции и не пуска поръчки",
+    "paper3": "третата книжна сметка: поръчките ѝ следват отговора",
+    "fractional": "опитът с части от акции: поръчките му следват отговора",
 }
 
 ACTIVE_MODE = "active"
@@ -110,12 +121,22 @@ def verdict_cell(decision: OracleDecision) -> tuple[str, str, str]:
     return verdict or "—", theme.MUTED, "Непознат вердикт."
 
 
-def mode_cell(mode: str | None) -> tuple[str, str]:
-    """``(label, tooltip)`` of the mode column; an unknown mode is shown as it came."""
+def mode_cell(mode: str | None, caller: str | None = None) -> tuple[str, str]:
+    """``(label, tooltip)`` of the mode column, with who asked: "активен · paper3".
+
+    An unknown mode and an unknown name are shown as they came; a row without a name
+    (from before the bot gave one) has only its mode.
+    """
     key = (mode or "").strip()
-    if key in MODES:
-        return MODES[key]
-    return key, ""
+    label, meaning = MODES.get(key, (key, ""))
+    name = (caller or "").strip()
+    if not name:
+        return label, meaning
+    who = f"Пита {name}" + (f": {CALLERS[name]}." if name in CALLERS else ".")
+    return (
+        " · ".join(part for part in (label, name) if part),
+        "\n".join(part for part in (meaning, who) if part),
+    )
 
 
 def format_time(value: datetime | None) -> str:
@@ -199,7 +220,8 @@ class Progress:
     """Where the evaluation stands: counts only, never how a trade ended.
 
     ``asked`` is the number of signals the model was asked about, ``answered``
-    those that got a final answer (``APPROVE`` or ``VETO``). ``probes_unmarked``
+    those that got a final answer (``APPROVE`` or ``VETO``), ``no_reply`` those whose
+    last word is a failed call; the rest were left on ``HOLD``. ``probes_unmarked``
     is true while no row says what version of signal it was, so the probes of the
     first day cannot be told from real signals yet.
     """
@@ -208,6 +230,7 @@ class Progress:
     answered: int = 0
     approve: int = 0
     veto: int = 0
+    no_reply: int = 0
     probes_unmarked: bool = False
     # Outside the evaluation: signals asked in active mode (the bot's paper container
     # that follows the verdict), and how many of them only had the verdict of the
@@ -217,8 +240,13 @@ class Progress:
 
     @property
     def availability(self) -> float | None:
-        """Share of the signals that got a final answer; ``None`` before any signal."""
-        return self.answered / self.asked if self.asked else None
+        """Share of the signals that got a reply (a ``HOLD`` is one); ``None`` before any."""
+        return self.replied / self.asked if self.asked else None
+
+    @property
+    def replied(self) -> int:
+        """The signals the model said something about: ``APPROVE``, ``VETO`` or ``HOLD``."""
+        return self.asked - self.no_reply
 
     @property
     def reached(self) -> bool:
@@ -240,14 +268,15 @@ def count_progress(decisions) -> Progress:
     (so ``HOLD`` then ``APPROVE`` is an ``APPROVE``, and a later ``HOLD`` does not
     take a final answer back). Only shadow-mode rows from ``EVALUATION_START``
     count, and the probes (``signal_version`` ``oracle-probe``) do not. A signal
-    that never got a final answer still counts as asked.
+    that never got a final answer still counts as asked; it had no reply only when the
+    newest of its rows is a failed call.
 
     A shadow row that did not reach the model (``served_from``) is the row of a
     signal the bot's active container asked first: its verdict is the one that
     call got, and the signal counts here once, like any other. The active-mode
     rows are counted apart (``active``), outside the evaluation.
     """
-    asked: set[str] = set()
+    newest: dict[str, OracleDecision] = {}
     final: dict[str, OracleDecision] = {}
     versions_known = False
     # Active-mode signals -> whether one of their rows reached the model.
@@ -275,7 +304,9 @@ def count_progress(decisions) -> Progress:
             continue
         if decision.signal_version:
             versions_known = True
-        asked.add(decision.signal_id)
+        last = newest.get(decision.signal_id)
+        if last is None or decision.id > last.id:
+            newest[decision.signal_id] = decision
         if decision.status == STATUS_FAILED or decision.verdict not in FINAL_VERDICTS:
             continue
         latest = final.get(decision.signal_id)
@@ -283,11 +314,16 @@ def count_progress(decisions) -> Progress:
             final[decision.signal_id] = decision
     verdicts = [decision.verdict for decision in final.values()]
     return Progress(
-        asked=len(asked),
+        asked=len(newest),
         answered=len(final),
         approve=verdicts.count("APPROVE"),
         veto=verdicts.count("VETO"),
-        probes_unmarked=bool(asked) and not versions_known,
+        no_reply=sum(
+            1
+            for signal_id, last in newest.items()
+            if signal_id not in final and last.status == STATUS_FAILED
+        ),
+        probes_unmarked=bool(newest) and not versions_known,
         active=len(active),
         active_from_shadow=sum(
             1 for reached_model in active.values() if not reached_model
@@ -393,7 +429,8 @@ class OracleView(PollingTab, ft.Container):
                         f"{EVALUATION_START:%d.%m.%Y %H:%M} UTC, без проби. Присъдата е "
                         "на judge-oracle на бота, не на този панел: тук числата могат да "
                         "са по-високи, защото ботът записва „failed“ след своя таймаут, "
-                        "а бекендът го води като „answered“.",
+                        "а бекендът го води като „answered“, и защото съдията не брои "
+                        "сигналите, питани след срока им.",
                         size=12,
                         color=theme.MUTED,
                     ),
@@ -761,8 +798,8 @@ class OracleView(PollingTab, ft.Container):
                 theme.OK if availability >= AVAILABILITY_TARGET else theme.ATTENTION
             )
             self.availability_value.value = (
-                f"{availability * 100:.0f} % ({progress.answered} от {progress.asked} "
-                f"сигнала) · цел поне {AVAILABILITY_TARGET * 100:.0f} %"
+                f"{availability * 100:.0f} % (отговор за {progress.replied} от "
+                f"{progress.asked} сигнала) · цел поне {AVAILABILITY_TARGET * 100:.0f} %"
             )
 
         self.progress_status.value = (
@@ -847,7 +884,7 @@ class OracleView(PollingTab, ft.Container):
             color=theme.ATTENTION if decision.status == STATUS_FAILED else None,
             tooltip=reason or None,
         )
-        mode_label, mode_meaning = mode_cell(decision.mode)
+        mode_label, mode_meaning = mode_cell(decision.mode, decision.caller)
         latency_text, latency_meaning = latency_cell(decision)
         return ft.DataRow(
             cells=[

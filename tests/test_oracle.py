@@ -19,6 +19,7 @@ from api.models import OracleDecision, OracleDecisionPage
 from views import oracle as oracle_module
 from views.oracle import (
     AVAILABILITY_TARGET,
+    CALLERS,
     EVALUATION_START,
     PAGE_SIZE,
     PROGRESS_PAGE_SIZE,
@@ -364,6 +365,20 @@ def test_the_mode_is_named_in_bulgarian_and_an_unknown_one_stays_as_it_is():
     assert mode_cell(None) == ("", "")
 
 
+def test_the_mode_says_which_container_asked():
+    label, meaning = mode_cell("active", "paper3")
+    assert label == "активен · paper3"
+    assert "Ботът следва отговора" in meaning
+    assert "Пита paper3: третата книжна сметка" in meaning
+    # A name the tab does not know is shown as it came; a row from before has none.
+    assert mode_cell("shadow", "newcomer")[0] == "сенчест · newcomer"
+    assert "Пита newcomer." in mode_cell("shadow", "newcomer")[1]
+    assert mode_cell("active", None) == mode_cell("active")
+    assert mode_cell(None, "paper3")[0] == "paper3"
+    # The four services of the bot's compose.yaml, by the names they send.
+    assert set(CALLERS) == {"trader", "observer", "paper3", "fractional"}
+
+
 def test_the_reason_column_of_a_failed_question_shows_the_error():
     assert reason_text(decision(1)) == "Лоша новина за компанията."
     assert reason_text(failed(1)) == "model unavailable: connection refused"
@@ -455,7 +470,7 @@ def test_the_order_of_the_rows_does_not_matter():
     assert count_progress(rows).veto == 1
 
 
-def test_a_signal_that_never_got_a_final_answer_is_asked_but_not_answered():
+def test_a_hold_is_a_reply_and_only_a_failed_call_lowers_the_availability():
     rows = [
         signal(1, "HOLD", signal_id="a"),
         failed(
@@ -470,7 +485,26 @@ def test_a_signal_that_never_got_a_final_answer_is_asked_but_not_answered():
     progress = count_progress(rows)
 
     assert (progress.asked, progress.answered, progress.approve) == (3, 1, 1)
-    assert progress.availability == pytest.approx(1 / 3)
+    assert (progress.no_reply, progress.replied) == (1, 2)
+    assert progress.availability == pytest.approx(2 / 3)
+
+
+def test_the_last_word_of_a_signal_says_whether_it_had_a_reply():
+    # As the bot's judge reads it: a final answer is never taken back by a failed call,
+    # and before one the newest row speaks for the signal.
+    rows = [
+        failed(1, mode="shadow", signal_id="a", created_at=EVALUATION_START),
+        signal(2, "HOLD", signal_id="a"),
+        signal(3, "HOLD", signal_id="b"),
+        failed(4, mode="shadow", signal_id="b", created_at=EVALUATION_START),
+        signal(5, "VETO", signal_id="c"),
+        failed(6, mode="shadow", signal_id="c", created_at=EVALUATION_START),
+    ]
+
+    progress = count_progress(rows)
+
+    assert (progress.asked, progress.answered, progress.no_reply) == (3, 1, 1)
+    assert count_progress(reversed(rows)) == progress
 
 
 def test_a_failed_row_is_never_a_final_answer_even_with_a_verdict_on_it():
@@ -540,7 +574,13 @@ def test_the_minimum_needs_all_three_bars():
         ]
         rows += [signal(1000 + i, "VETO", signal_version="1.0.0") for i in range(veto)]
         rows += [
-            signal(2000 + i, "HOLD", signal_version="1.0.0") for i in range(silent)
+            failed(
+                2000 + i,
+                mode="shadow",
+                signal_version="1.0.0",
+                created_at=EVALUATION_START,
+            )
+            for i in range(silent)
         ]
         return count_progress(rows)
 
@@ -553,6 +593,17 @@ def test_the_minimum_needs_all_three_bars():
     # 60 answered and 16 never answered: 79 %.
     assert many(30, 30, 16).availability < AVAILABILITY_TARGET
     assert many(30, 30, 16).reached is False
+
+
+def test_a_cautious_model_does_not_keep_the_minimum_from_being_reached():
+    rows = [signal(i, "APPROVE") for i in range(30)]
+    rows += [signal(100 + i, "VETO") for i in range(30)]
+    rows += [signal(200 + i, "HOLD") for i in range(60)]
+
+    progress = count_progress(rows)
+
+    assert progress.availability == 1
+    assert progress.reached is True
 
 
 # --------------------------------------------------------------------- loading
@@ -1275,7 +1326,12 @@ async def test_the_block_shows_the_counts_toward_the_minimum(
         signal(1, "APPROVE", signal_version="1.0.0"),
         signal(2, "APPROVE", signal_version="1.0.0"),
         signal(3, "VETO", signal_version="1.0.0"),
-        signal(4, "HOLD", signal_version="1.0.0"),
+        failed(
+            4,
+            mode="shadow",
+            signal_version="1.0.0",
+            created_at=EVALUATION_START,
+        ),
         signal(5, "VETO", signal_version="oracle-probe"),
     )
     mock_api_client.list_oracle_decisions = journal
@@ -1287,7 +1343,7 @@ async def test_the_block_shows_the_counts_toward_the_minimum(
     assert shown["approve"] == (pytest.approx(2 / 30), "2 / 30")
     assert shown["veto"] == (pytest.approx(1 / 30), "1 / 30")
     assert shown["availability"][0] == pytest.approx(0.75)
-    assert "75 % (3 от 4 сигнала)" in shown["availability"][1]
+    assert "75 % (отговор за 3 от 4 сигнала)" in shown["availability"][1]
     assert "Под минимума няма присъда" in view.progress_status.value
     assert view.probes_note.visible is False
 
@@ -1450,7 +1506,7 @@ async def test_a_signal_answered_later_changes_the_count_it_was_in(
     await view.refresh_progress()
 
     assert view.veto_value.value == "1 / 30"
-    assert "100 % (1 от 1 сигнала)" in view.availability_value.value
+    assert "100 % (отговор за 1 от 1 сигнала)" in view.availability_value.value
 
 
 @pytest.mark.asyncio
@@ -1989,7 +2045,7 @@ async def test_a_served_row_is_drawn_with_its_source_in_the_time_column(
     view = make_view(
         mock_page,
         mock_api_client,
-        served(2, "joined", mode="active"),
+        served(2, "joined", mode="active", caller="fractional"),
         decision(1),
     )
 
@@ -2000,7 +2056,8 @@ async def test_a_served_row_is_drawn_with_its_source_in_the_time_column(
     assert served_latency.value == "общ отговор"
     assert served_latency.italic is True
     assert "изчакала" in served_latency.tooltip
-    assert served_row.cells[4].content.value == "активен"
+    assert served_row.cells[4].content.value == "активен · fractional"
+    assert asked_row.cells[4].content.value == "сенчест"
     asked_latency = asked_row.cells[5].content
     assert asked_latency.value == "1.1 s"
     assert not asked_latency.italic
