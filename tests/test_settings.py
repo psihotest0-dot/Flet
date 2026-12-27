@@ -683,3 +683,16 @@ def test_a_broken_file_of_another_person_takes_nothing_of_the_copy(mock_settings
 
     assert settings.user_id == "u-2"
     assert settings.chat_sessions == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "kept"),
+    [
+        ({"C:/бот": ["a.py", "b.py"]}, {"C:/бот": ["a.py", "b.py"]}),
+        ({"C:/бот": ["a.py", 3, None], "x": "a.py", "y": None}, {"C:/бот": ["a.py"]}),
+        (None, {}),
+        (["a.py"], {}),
+    ],
+)
+def test_the_files_taken_out_of_a_project_are_read_as_they_can(raw, kept):
+    assert Settings(project_skips=raw).project_skips == kept

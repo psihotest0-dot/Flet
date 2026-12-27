@@ -11,7 +11,7 @@ import pytest
 from api.errors import APIError
 from api.models import CodeProject
 from api.stream import TextChunk
-from state.settings import Settings, save_settings
+from state.settings import Settings, load_settings, save_settings
 from views.chat import ChatView
 from views.chat_project import PROJECT_LABEL
 from views.code_folder import NO_CODE_TEXT, TOO_LARGE_TEXT, read_folder
@@ -48,6 +48,18 @@ def folder(tmp_path):
     (root / "app.py").write_text('SECONDS = 60\nAPI_KEY = "hunter2"\n', "utf-8")
     (root / "test_app.py").write_text("", "utf-8")
     return root
+
+
+@pytest.fixture(autouse=True)
+def chosen(monkeypatch) -> AsyncMock:
+    """The window of ``views.project_preview``: "Закачи", with nothing touched in it."""
+
+    async def as_it_was(_page, _read, skipped):
+        return frozenset(skipped)
+
+    choose = AsyncMock(side_effect=as_it_was)
+    monkeypatch.setattr("views.chat_project.choose_files", choose)
+    return choose
 
 
 def snackbars():
@@ -312,3 +324,130 @@ async def test_a_message_that_was_not_sent_waits_in_the_chat_that_was_left(
     mock_api_client.stream_chat.assert_not_called()
     assert view._drafts[CHAT_1] == "къде е?\n\nи още нещо"
     assert not view.input_field.value
+
+
+# --------------------------------------------------- the window before it is sent
+@pytest.fixture
+def two_files(folder):
+    (folder / "keys.py").write_text("PIN = 1234\n", "utf-8")
+    return folder
+
+
+def sent_paths(mock_api_client) -> list[str]:
+    payload = mock_api_client.put_session_project.await_args.args[1]
+    return [file["path"] for file in payload["files"]]
+
+
+@pytest.mark.asyncio
+async def test_a_no_in_the_window_sends_nothing(
+    mock_page, mock_api_client, folder, chosen
+):
+    view = make_view(mock_page, mock_api_client)
+    chosen.side_effect = None
+    chosen.return_value = None
+
+    with snackbars() as snack:
+        await view.attach_project(CHAT_1, str(folder))
+
+    mock_api_client.put_session_project.assert_not_awaited()
+    snack.assert_not_called()
+    assert view.settings.project_skips == {}
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_is_taken_out_never_goes(
+    mock_page, mock_api_client, two_files, chosen
+):
+    view = make_view(mock_page, mock_api_client)
+
+    async def answer(**_kwargs):
+        yield TextChunk("Ето.")
+
+    mock_api_client.stream_chat = MagicMock(side_effect=answer)
+    chosen.side_effect = None
+    chosen.return_value = frozenset({"keys.py"})
+
+    with snackbars() as snack:
+        await view.attach_project(CHAT_1, str(two_files))
+
+    assert sent_paths(mock_api_client) == ["app.py"]
+    assert mock_api_client.put_session_project.await_args.args[1]["left_out"] == 2
+    told = snack.call_args.args[1]
+    assert "Без 1 файл, които махна" in told
+    assert "Настрана останаха 1 файл (тестове" in told
+    assert load_settings().project_skips == {str(two_files): ["keys.py"]}
+
+    # Nor before a message, when the folder has changed - after a restart too.
+    (two_files / "app.py").write_text("SECONDS = 1\n", "utf-8")
+    (two_files / "keys.py").write_text("PIN = 5678\n", "utf-8")
+    later = ChatView(mock_page, mock_api_client)
+    later.update = later.scroll_to_bottom = MagicMock()
+    later.code_project = view.code_project
+    later.input_field.value = "къде е?"
+    await later.send_message_click(None)
+
+    assert mock_api_client.put_session_project.await_count == 2
+    assert sent_paths(mock_api_client) == ["app.py"]
+
+
+@pytest.mark.asyncio
+async def test_what_was_taken_out_comes_without_a_tick_the_next_time(
+    mock_page, mock_api_client, two_files, chosen
+):
+    view = make_view(mock_page, mock_api_client)
+    skips = {str(two_files): ["gone.py", "keys.py"], "C:/друга": ["x.py"]}
+    view.settings.project_skips = skips
+    before = attached(two_files)
+    view._project_stamps = {(CHAT_2, str(two_files)): "s", (CHAT_2, "C:/друга"): "s"}
+
+    with snackbars():
+        await view.attach_project(CHAT_1, str(two_files))
+    assert chosen.await_args.args[2] == {"gone.py", "keys.py"}
+    assert view.settings.project_skips == skips
+    assert (CHAT_2, str(two_files)) in view._project_stamps
+
+    # It gets its tick back; what is not in the folder now stays on the list.
+    chosen.side_effect = None
+    chosen.return_value = frozenset()
+    with snackbars():
+        await view.attach_project(CHAT_1, str(two_files))
+    assert sent_paths(mock_api_client) == ["app.py", "keys.py"]
+    assert view.settings.project_skips[str(two_files)] == ["gone.py"]
+    assert view.code_project.digest == before.digest
+    # The other chat with the folder looks at it again.
+    assert (CHAT_2, str(two_files)) not in view._project_stamps
+    assert (CHAT_2, "C:/друга") in view._project_stamps
+
+
+@pytest.mark.asyncio
+async def test_nothing_goes_when_the_choice_could_not_be_saved(
+    mock_page, mock_api_client, two_files, chosen
+):
+    view = make_view(mock_page, mock_api_client)
+    chosen.side_effect = None
+    chosen.return_value = frozenset({"keys.py"})
+
+    with snackbars() as snack, patch("views.chat_project.save_settings", lambda _s: 0):
+        await view.attach_project(CHAT_1, str(two_files))
+
+    mock_api_client.put_session_project.assert_not_awaited()
+    assert "не беше закачен" in snack.call_args.args[1]
+    assert view.settings.project_skips == {}
+
+
+@pytest.mark.asyncio
+async def test_what_was_shown_is_what_goes(
+    mock_page, mock_api_client, two_files, chosen
+):
+    view = make_view(mock_page, mock_api_client)
+
+    async def slowly(_page, _read, _skipped):
+        (two_files / "app.py").write_text('NOT_SHOWN = "x"\n', "utf-8")
+        return frozenset()
+
+    chosen.side_effect = slowly
+    with snackbars():
+        await view.attach_project(CHAT_1, str(two_files))
+
+    payload = mock_api_client.put_session_project.await_args.args[1]
+    assert "NOT_SHOWN" not in repr(payload)

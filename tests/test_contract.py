@@ -123,7 +123,7 @@ PROJECT = FolderProject(
         {"path": "broken.py", "text": "def"},
     ],
     left_out=2,
-    hidden=1,
+    masked={},
 )
 
 

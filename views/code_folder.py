@@ -24,7 +24,7 @@ import re
 import shutil
 import subprocess
 import tokenize
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -139,6 +139,14 @@ class ProjectNotRead(Exception):
 
 
 @dataclass(frozen=True)
+class MaskedFile:
+    """What was written over in a file: how many values, and the lines as they go out."""
+
+    count: int
+    lines: list[tuple[int, str]]
+
+
+@dataclass(frozen=True)
 class FolderProject:
     """A folder as it is sent to the backend."""
 
@@ -146,10 +154,21 @@ class FolderProject:
     folder: str
     digest: str
     files: list[dict]
-    # Files of code that were left out: tests, too large, unreadable.
+    # Files of code that were left out: tests, too large, unreadable, taken out.
     left_out: int
-    # Values written over because they look like a key or a password.
-    hidden: int
+    # The files with values written over because they look like a key or a password.
+    masked: dict[str, MaskedFile]
+
+    @property
+    def hidden(self) -> int:
+        """How many values were written over."""
+        return sum(masked.count for masked in self.masked.values())
+
+    def without(self, paths: Collection[str]) -> FolderProject:
+        """The same reading with these files taken out, as ``read_folder`` gives it."""
+        texts = {f["path"]: f["text"] for f in self.files if f["path"] not in paths}
+        taken_out = len(self.files) - len(texts)
+        return _project_of(self.folder, texts, self.left_out + taken_out, self.masked)
 
     def payload(self) -> dict:
         """The body of ``PUT /chat/sessions/{id}/project``."""
@@ -667,13 +686,31 @@ def _uses_of(tree: ast.Module, name: str, files: set[str]) -> list[str]:
     return sorted(f for f in found if f and f != name)
 
 
-def read_folder(folder: str) -> FolderProject:
-    """Read the code of ``folder``; :class:`ProjectNotRead` when there is nothing to ask about."""
+def _masked_file(text: str, hidden: str, count: int) -> MaskedFile:
+    """The lines of ``hidden`` that differ from ``text``, with their numbers."""
+    pairs = zip(text.split("\n"), hidden.split("\n"), strict=True)
+    lines = [
+        (number, after.strip())
+        for number, (before, after) in enumerate(pairs, start=1)
+        if after != before and HIDDEN in after
+    ]
+    return MaskedFile(count, lines)
+
+
+def read_folder(folder: str, skipped: Collection[str] = ()) -> FolderProject:
+    """Read the code of ``folder``; :class:`ProjectNotRead` when there is nothing to ask about.
+
+    ``skipped`` are the files the person has taken out: they are not even opened.
+    """
     root = _folder(folder)
     listed, left_out = code_files(root)
     texts: dict[str, str] = {}
-    hidden = size = 0
+    masked: dict[str, MaskedFile] = {}
+    size = 0
     for name, _state in listed:
+        if name in skipped:
+            left_out += 1
+            continue
         try:
             text = _text_of(root / name)
         except OSError:
@@ -681,11 +718,19 @@ def read_folder(folder: str) -> FolderProject:
         if text is None:
             left_out += 1
             continue
-        texts[name], found = hide_secrets(text)
-        hidden += found
+        texts[name], count = hide_secrets(text)
+        if count:
+            masked[name] = _masked_file(text, texts[name], count)
         size += len(texts[name].encode("utf-8"))
         if size > MAX_PROJECT_BYTES:
             raise ProjectNotRead(TOO_LARGE_TEXT)
+    return _project_of(str(root), texts, left_out, masked)
+
+
+def _project_of(
+    folder: str, texts: dict[str, str], left_out: int, masked: dict[str, MaskedFile]
+) -> FolderProject:
+    """The project of these files: where their functions are and which uses which."""
     if not texts:
         raise ProjectNotRead(NO_CODE_TEXT)
     files, names = [], set(texts)
@@ -698,10 +743,10 @@ def read_folder(folder: str) -> FolderProject:
             file["uses"] = _uses_of(tree, name, names)
         files.append(file)
     return FolderProject(
-        name=(root.name or str(root))[:MAX_PROJECT_NAME_CHARS],
-        folder=str(root),
+        name=(Path(folder).name or folder)[:MAX_PROJECT_NAME_CHARS],
+        folder=folder,
         digest=_digest_of(x for item in texts.items() for x in item),
         files=files,
         left_out=left_out,
-        hidden=hidden,
+        masked={name: its for name, its in masked.items() if name in texts},
     )

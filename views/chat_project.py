@@ -1,37 +1,45 @@
 """The project of code attached to the conversation ("Проект с код", 2026-12-27).
 
 ⊕ → "Проект с код" opens a dialog for a folder; the app reads the Python files in it
-(``views.code_folder``: no ``.env``, no data, no keys) and gives them to the backend, which
-answers "къде се решава …?" and "какво става, ако …?" from them. Before anything of the
+(``views.code_folder``: no ``.env``, no data, no keys), shows what would go
+(``views.project_preview``: any file can be taken out) and gives the rest to the backend,
+which answers "къде се решава …?" and "какво става, ако …?" from it. Before anything of the
 code goes to the paid model Лили asks in the conversation, once for a folder. The chip
 "🗂 <име>" above the input says which project it is and its cross takes it away.
 
 The answers are about the code as it is now: before a message is sent the folder is looked
 at again, and when something in it has changed it is read and given to the backend anew.
+What the person has taken out of a folder is kept in the settings (``project_skips``), so
+it stays out then too.
 
 ``ChatProjectMixin`` is a part of ``ChatView``: it works on the state ``ChatView.__init__``
-creates - ``session_id``, ``api_client``, ``page_ref``, ``file_picker``, ``project_row`` and
-``code_project``.
+creates - ``session_id``, ``api_client``, ``page_ref``, ``settings``, ``file_picker``,
+``project_row`` and ``code_project``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from pathlib import Path
 
 import flet as ft
 
 from api.errors import APIError
 from api.models import CodeProject
+from state.settings import save_settings
 from views import theme
 from views.code_folder import (
     NOT_READ_TEXT,
     TOO_LARGE_TEXT,
+    FolderProject,
     ProjectNotRead,
     folder_stamp,
     read_folder,
 )
+from views.project_preview import choose_files, files_text
 from views.ui_utils import (
+    SETTINGS_NOT_SAVED_TEXT,
     describe_error,
     error_for_log,
     is_unexpected,
@@ -49,11 +57,6 @@ PROJECT_CHIP_TOOLTIP = (
     "къде да сменя?“. Отговаря DeepSeek; кодът тръгва натам чак след твоето „да“. "
     "Кръстчето маха проекта от разговора."
 )
-
-
-def files_text(count: int) -> str:
-    """ "1 файл", "60 файла"."""
-    return f"{count} файл" if count == 1 else f"{count} файла"
 
 
 class ChatProjectMixin:
@@ -154,10 +157,24 @@ class ChatProjectMixin:
             await self.attach_project(session_id, folder)
 
     async def attach_project(self, session_id: str, folder: str) -> None:
-        """Read ``folder`` and attach it to the conversation; the person hears how it went."""
+        """Read ``folder``, show what would go and attach what was left.
+
+        The person hears how it went; "Отказ" sends nothing.
+        """
         show_notice(self.page_ref, "Чета кода в папката…")
         try:
-            project, left_out, hidden = await self._give_project(session_id, folder)
+            stamp = await asyncio.to_thread(folder_stamp, folder)
+            read = await asyncio.to_thread(read_folder, folder)
+            taken_out = await choose_files(self.page_ref, read, self._skips_of(folder))
+            if taken_out is None or not self._keep_skips(folder, read, taken_out):
+                return
+            # What was shown is what goes, whatever has happened on the disk since.
+            read = read.without(taken_out)
+            project = await self.api_client.put_session_project(
+                session_id, read.payload()
+            )
+            self._project_stamps[session_id, folder] = stamp
+            self._project_warned.discard(folder)
         except Exception as ex:
             # The folder is the person's own: the log only says what went wrong.
             logger.warning(
@@ -177,22 +194,48 @@ class ChatProjectMixin:
             f"🗂 Закачих „{project.name}“: {files_text(project.files)}, "
             f"{project.lines} реда. Питай ме за него."
         )
-        if left_out:
+        if taken_out:
+            told += f" Без {files_text(len(taken_out))}, които махна."
+        if left_out := read.left_out - len(taken_out):
             told += f" Настрана останаха {files_text(left_out)} (тестове и нечетими)."
-        if hidden:
-            told += f" Скрих {hidden} стойности, които приличат на ключ или парола."
+        if read.hidden:
+            told += (
+                f" Скрих {read.hidden} стойности, които приличат на ключ или парола."
+            )
         show_snackbar(self.page_ref, told, success=True)
 
-    async def _give_project(
-        self, session_id: str, folder: str
-    ) -> tuple[CodeProject, int, int]:
-        """Read the folder and give it to the backend: the project, left out, hidden."""
-        stamp = await asyncio.to_thread(folder_stamp, folder)
-        read = await asyncio.to_thread(read_folder, folder)
-        project = await self.api_client.put_session_project(session_id, read.payload())
-        self._project_stamps[session_id, folder] = stamp
-        self._project_warned.discard(folder)
-        return project, read.left_out, read.hidden
+    def _skips_of(self, folder: str) -> frozenset[str]:
+        """The files of ``folder`` the person has taken out before."""
+        return frozenset(self.settings.project_skips.get(str(Path(folder)), ()))
+
+    def _keep_skips(
+        self, folder: str, read: FolderProject, taken_out: frozenset[str]
+    ) -> bool:
+        """Remember what was taken out of ``folder``; ``False`` when it was not saved.
+
+        Then nothing may be sent: after a restart the file would go by itself. A file
+        taken out earlier that is not there now stays on the list, it may come back.
+        """
+        before = self._skips_of(folder)
+        now = taken_out | (before - {file["path"] for file in read.files})
+        if now == before:
+            return True
+        snapshot = self.settings.snapshot()
+        skips = {**self.settings.project_skips, str(Path(folder)): sorted(now)}
+        self.settings.project_skips = {f: paths for f, paths in skips.items() if paths}
+        if not save_settings(self.settings):
+            self.settings.restore(snapshot)
+            show_snackbar(
+                self.page_ref, f"{SETTINGS_NOT_SAVED_TEXT} Проектът не беше закачен."
+            )
+            return False
+        # The other chats with this folder have the files as they were chosen before.
+        self._project_stamps = {
+            key: stamp
+            for key, stamp in self._project_stamps.items()
+            if key[1] != folder
+        }
+        return True
 
     async def _read_project_again(self, session_id: str) -> None:
         """Before a message: give the backend the code as it is now, if it has changed.
@@ -208,7 +251,7 @@ class ChatProjectMixin:
             stamp = await asyncio.to_thread(folder_stamp, folder)
             if self._project_stamps.get((session_id, folder)) == stamp:
                 return
-            read = await asyncio.to_thread(read_folder, folder)
+            read = await asyncio.to_thread(read_folder, folder, self._skips_of(folder))
             if read.digest != project.digest:
                 fresh = await self.api_client.put_session_project(
                     session_id, read.payload()

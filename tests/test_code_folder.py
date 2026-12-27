@@ -393,3 +393,41 @@ def test_a_key_of_stripe_is_hidden_in_any_place():
     # Put together here, so that nobody takes this file for one with a key in it.
     key = "sk_" + "live_" + "4a5B" * 6
     assert hide_secrets(f'go("{key}")') == ('go("***")', 1)
+
+
+# ------------------------------------------------------------- files taken out
+def test_a_project_without_a_file_is_the_one_read_without_it(tmp_path, no_git):
+    (tmp_path / "app.py").write_text("import keys\nimport other\n", "utf-8")
+    (tmp_path / "keys.py").write_text('API_KEY = "hunter2"\n', "utf-8")
+    (tmp_path / "other.py").write_text('x = 1\npassword = "hunter2"\n', "utf-8")
+    whole = read_folder(str(tmp_path))
+    assert whole.files[0]["uses"] == ["keys.py", "other.py"]
+    assert whole.hidden == 2
+
+    rest = whole.without({"keys.py", "not there.py"})
+
+    assert rest == read_folder(str(tmp_path), {"keys.py"})
+    assert rest.files[0]["uses"] == ["other.py"]
+    assert (rest.left_out, rest.hidden) == (1, 1)
+    assert rest.masked["other.py"].lines == [(2, f'password = "{HIDDEN}"')]
+    assert rest.digest != whole.digest
+
+
+def test_a_file_that_is_taken_out_is_not_opened(tmp_path, no_git, monkeypatch):
+    for name in ("app.py", "keys.py"):
+        (tmp_path / name).write_text("x = 1\n", "utf-8")
+    opened = []
+    text_of = code_folder._text_of
+    monkeypatch.setattr(
+        code_folder, "_text_of", lambda p: (opened.append(p.name), text_of(p))[1]
+    )
+
+    read_folder(str(tmp_path), {"keys.py"})
+
+    assert opened == ["app.py"]
+
+
+def test_a_project_without_any_file_is_none(tmp_path, no_git):
+    (tmp_path / "app.py").write_text("x = 1\n", "utf-8")
+    with pytest.raises(ProjectNotRead, match=NO_CODE_TEXT):
+        read_folder(str(tmp_path)).without({"app.py"})

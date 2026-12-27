@@ -158,6 +158,9 @@ class Settings(BaseModel):
     color: str = LOOK["color"][0]
     background: str = LOOK["background"][0]
     lili_color: str = LOOK["lili_color"][0]
+    # The folder of a project of code -> its files the person has taken out: they are
+    # not read, also when the folder is looked at again (views.chat_project).
+    project_skips: dict[str, list[str]] = {}
     your_color: str = LOOK["your_color"][0]
     tabs_color: str = LOOK["tabs_color"][0]
     names_color: str = LOOK["names_color"][0]
@@ -195,6 +198,17 @@ class Settings(BaseModel):
     def _validate_look(cls, value: Any, info: ValidationInfo) -> str:
         default, choices = LOOK[info.field_name or ""]
         return value if value in choices else default
+    @field_validator("project_skips", mode="before")
+    @classmethod
+    def _validate_project_skips(cls, value: Any) -> dict[str, list[str]]:
+        if not isinstance(value, dict):
+            return {}
+        return {
+            folder: [path for path in paths if isinstance(path, str)]
+            for folder, paths in value.items()
+            if isinstance(folder, str) and isinstance(paths, list)
+        }
+
 
     @field_validator("window_width", "window_height", mode="before")
     @classmethod
