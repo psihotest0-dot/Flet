@@ -25,11 +25,13 @@ from views.tool_map import (
     WAYS_LABEL,
     ToolMapView,
     bad_ends,
+    chosen_line,
     day_text,
     has_ways,
     look_of,
     map_line,
     measured_line,
+    own_calls,
     results_line,
     times_text,
     used_line,
@@ -205,6 +207,19 @@ def test_how_the_uses_ended():
     assert bad_ends(FETCH) == 0
 
 
+def test_who_chose_the_tool():
+    assert own_calls(SEARCH) == 9
+    assert chosen_line(SEARCH) == "сама 9, от кода 1"
+    assert chosen_line(entry(results={"ok": 2})) == "сама 2, от кода 0"
+    assert chosen_line(entry(results={"ok": 1}, forced=2)) == "сама 0, от кода 2"
+    # Called only before there were passports: who chose it is not known.
+    assert chosen_line(entry(used=20)) == ""
+    assert own_calls(entry(used=20)) == 0
+    # A step is not chosen by anybody.
+    assert chosen_line(ROUTE) == ""
+    assert own_calls(ROUTE) == 0
+
+
 def test_what_the_review_says():
     assert measured_line(FETCH) == ""
     assert measured_line(SEARCH) == "Мерено на 23.12.2026: 26 от 36 → 35 от 36"
@@ -286,6 +301,7 @@ async def test_an_entry_opens_to_everything_known_of_it(tool_map):
 
     tile = tiles(tool_map)["търсене в интернет"]
     assert "не успя 1 път" in texts(tile.subtitle)
+    assert "сама 9, от кода 1" in texts(tile.subtitle)
     shown = texts(ft.Column(tile.controls))
     assert shown == [
         "Как се стига дотук: „Потърси в интернет“ или бутонът.",
@@ -310,6 +326,7 @@ async def test_an_entry_opens_to_everything_known_of_it(tool_map):
     ("choice", "left"),
     [
         ("used", ["търсене в интернет", "какво мога", "сутрешното съобщение"]),
+        ("own", ["търсене в интернет"]),
         ("unused", ["отваряне на страница", "Пътят", "Книги"]),
         ("failed", ["търсене в интернет", "Пътят"]),
         ("weak", ["търсене в интернет"]),

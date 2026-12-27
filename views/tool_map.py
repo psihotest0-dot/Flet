@@ -66,6 +66,17 @@ def bad_ends(entry: MapEntry) -> int:
     return sum((entry.results or {}).get(end, 0) for end in BAD_ENDS)
 
 
+def own_calls(entry: MapEntry) -> int:
+    """How many of the counted calls of a tool Lili chose herself.
+
+    The backend counts the answers in which the code required the tool in the first
+    round; what is left is hers. The calls from before the passports are not known.
+    """
+    if entry.kind != TOOL_KIND:
+        return 0
+    return max(0, sum((entry.results or {}).values()) - (entry.forced or 0))
+
+
 @dataclass(frozen=True)
 class Choice:
     """A filter of the map: its words and which entries it leaves."""
@@ -78,6 +89,7 @@ SHOW_ALL = "all"
 CHOICES = {
     SHOW_ALL: Choice("Всичко", lambda entry: True),
     "used": Choice("Ползвани", lambda entry: entry.used > 0),
+    "own": Choice("Избрани от нея", lambda entry: own_calls(entry) > 0),
     "unused": Choice("Неползвани", lambda entry: entry.on and not entry.used),
     "failed": Choice("С грешки", lambda entry: bad_ends(entry) > 0),
     "weak": Choice("Със слабо място", lambda entry: entry.state == "weak"),
@@ -99,6 +111,13 @@ def used_line(entry: MapEntry) -> str:
     if entry.last:
         line += f" · последно {when_label(entry.last)}"
     return line
+
+
+def chosen_line(entry: MapEntry) -> str:
+    """Who chose the tool: "сама 9, от кода 1" ("" for what no answer has called)."""
+    if entry.kind != TOOL_KIND or not entry.results:
+        return ""
+    return f"сама {own_calls(entry)}, от кода {entry.forced or 0}"
 
 
 def look_of(entry: MapEntry) -> StateLook:
@@ -249,7 +268,9 @@ class ToolMapView(ReadTab):
         """An entry: its mark, its name, its uses, and the details when it is open."""
         look, key = look_of(entry), (entry.kind, entry.id)
         failed = bad_ends(entry)
-        counts = [muted(used_line(entry))]
+        counts = [
+            muted(line) for line in (used_line(entry), chosen_line(entry)) if line
+        ]
         if failed:
             counts.append(
                 ft.Text(f"не успя {times_text(failed)}", size=12, color=theme.PROBLEM)
