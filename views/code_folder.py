@@ -59,7 +59,7 @@ GIT_TIMEOUT = 20.0
 # A name given a value over more lines than this is data, not a setting.
 MAX_VALUE_LINES = 40
 # Goes into the digest: a new way of reading sends every project again.
-READER_VERSION = "1"
+READER_VERSION = "2"
 
 # How "git ls-files -s" writes a file it keeps, and the mode of a repository inside.
 _KEPT_BY_GIT = re.compile(r"(\d{6}) [0-9a-f]{40,64} \d\t")
@@ -76,22 +76,37 @@ NOT_READ_TEXT = "папката не може да се прочете"
 
 # What the name of a secret looks like, in the code and in a comment.
 _SECRET_NAME = (
-    r"[\w.-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|"
+    r"[\w.-]*(?:passw(?:or)?d|passphrase|pwd|(?<=_)pass(?![a-z])|secret|token|api[_-]?key|access[_-]?key|"
     r"private[_-]?key|credential|парол)[\w.-]*"
 )
+_IS_SECRET = re.compile(rf"(?i){_SECRET_NAME}")
+
+
+def _named_value(closing: str, signs: str) -> re.Pattern:
+    """A quoted value behind the name of a secret and one of ``signs``."""
+    return re.compile(
+        rf"""(?i)(["']?{_SECRET_NAME}["']?{closing}\s*"""
+        rf"""(?::\s*[\w.\[\]| ]+?\s*=|{signs})\s*(?:[rbuf]{{1,2}})?)"""
+        r"""("""
+        r"""(?P<q>["'])(?!(?P=q))(?:\\.|(?!(?P=q)).)+(?P=q))"""
+    )
+
+
 # api_key = "…", "password": '…', token: str = "…", password="…"
-_NAMED = re.compile(
-    rf"""(?i)(["']?{_SECRET_NAME}["']?\s*(?::\s*[\w.\[\]| ]+?\s*=|:|=)\s*(?:[rbuf]{{1,2}})?)"""
-    r"""("""
-    r"""(?P<q>["'])(?!(?P=q))(?:\\.|(?!(?P=q)).)+(?P=q))"""
-)
+_NAMED = _named_value("", ":|=")
+# The same in a file ``ast`` cannot read, where nothing else looks: also d["password"] =
+# "…", password == "…" and getenv("PASSWORD", "…").
+_NAMED_IN_BROKEN = _named_value(r"\]?", r""":|[=!]?=|(?<=["']),""")
 # "# парола: hunter2" - only behind the "#", where it is no code.
 _COMMENTED = re.compile(rf"(?i)({_SECRET_NAME}\s*[:=]\s*)([^\s\"'„“]{{4,}})")
 # The name of an environment variable is no secret: KEY_ENV = "DEEPSEEK_API_KEY".
 _VARIABLE = re.compile(r"[A-Z]+(?:_[A-Z]+)+")
 # What is a secret whatever it is called.
 _KNOWN = re.compile(
-    r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}"  # DeepSeek, OpenAI, Stripe
+    r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}"  # DeepSeek, OpenAI
+    # Stripe and the like: with digits, or pk_constraint_name_list would be one.
+    r"|\b(?:sk|pk|rk)_(?:live|test)_(?=[A-Za-z]*\d)[A-Za-z0-9]{10,}"
+    r"|\b(?:sk|pk|rk)_(?=(?:[A-Za-z_-]*\d){4})[A-Za-z0-9_-]{16,}"
     r"|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}"
     r"|\bxox[abprs]-[A-Za-z0-9-]{10,}"
     r"|\bAKIA[A-Z0-9]{16}\b|\bAIza[\w-]{30,}"
@@ -105,6 +120,18 @@ _PRIVATE_KEY = re.compile(
 )
 # A long run of letters and digits together: a key nobody has named.
 _LONG = re.compile(r"(?<=[\"'])[A-Za-z0-9+/_=-]{32,}(?=[\"'])")
+# "…/{token}" is filled in later: what is written there is no secret.
+_TEMPLATE = re.compile(r"\{[\w.!:]*\}")
+# Calls that only wrap what they are given: api_key = SecretStr("…").
+_WRAPPERS = frozenset(
+    {"SecretBytes", "SecretStr", "b64decode", "bytes", "fromhex", "str", "unhexlify"}
+)
+# Calls that read a setting: what follows its name is the value when it is not set.
+_READERS = frozenset({"config", "env", "get", "getenv", "pop", "setdefault"})
+_DEFAULTS = frozenset({"default", "fallback"})
+# In a comparison or a list a shorter text is a sign ("(" of a parser), not a secret.
+MIN_LOOSE_CHARS = 4
+_QUOTE = re.compile(r"""([A-Za-z]*)('''|\"\"\"|'|")""")
 
 
 class ProjectNotRead(Exception):
@@ -140,11 +167,216 @@ def _is_sentence(value: str, name: str) -> bool:
     spaces = value.strip().count(" ")
     if not value.isascii():
         return spaces > 0
-    return spaces > 1 and not re.search(r"(?i)passw|phrase", name)
+    return spaces > 1 and not re.search(r"(?i)pass|pwd|phrase", name)
+
+
+def _is_sign(value: str, name: str) -> bool:
+    """Whether a text of a list or a comparison is a word of the program, not a secret.
+
+    ``tokens`` are also the words and the signs of a parser; a key among them has digits.
+    """
+    if len(value) < MIN_LOOSE_CHARS:
+        return True
+    others = _IS_SECRET.fullmatch(re.sub(r"(?i)token", "", name))
+    return not others and not any(char.isdigit() for char in value)
+
+
+def _opens(before: str, quote: str) -> bool:
+    """Whether ``quote`` after ``before`` begins a text and does not end the one begun.
+
+    In ``input("password: ") == "x"`` the quote after the colon is the end of the text.
+    """
+    before = before.replace(quote * 3, "")
+    return len(re.findall(rf"(?<!\\){quote}(?!(?<=\w.)\w)", before)) % 2 == 0
+
+
+def _parsed(text: str) -> ast.Module | None:
+    """The tree of the code; ``None`` for a file that is broken or of another Python."""
+    try:
+        return ast.parse(text)
+    except SyntaxError, ValueError, RecursionError:
+        return None
+
+
+def _secret_name(node: ast.AST | None) -> str:
+    """The name of a secret ``node`` stands for, "" when it is none.
+
+    ``password``, ``self.password``, ``d["password"]``, ``passwords["me"]``,
+    ``os.getenv("PASSWORD")``, ``input("password: ")`` and ``password.strip()``.
+    """
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name if _IS_SECRET.fullmatch(name) else ""
+        case ast.Subscript(slice=ast.Constant(value=str(name))) if _IS_SECRET.fullmatch(
+            name
+        ):
+            return name
+        case ast.Subscript(value=inner):
+            return _secret_name(inner)
+        case ast.Call(func=func, args=args):
+            for arg in args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    if _IS_SECRET.search(arg.value):
+                        return arg.value
+                elif name := _secret_name(arg):
+                    return name
+            return _secret_name(func.value) if isinstance(func, ast.Attribute) else ""
+    return ""
+
+
+def _texts_in(node: ast.AST | None, loose: bool) -> Iterator[tuple[ast.Constant, bool]]:
+    """The texts ``node`` may give as a value; ``True`` with those of a list or a dict.
+
+    Of a list only what stands in it itself: deeper ones are tables and grammars.
+    """
+    inner: list = []
+    match node:
+        case ast.Constant(value=str() | bytes()):
+            yield node, loose
+        case ast.IfExp(body=body, orelse=orelse):
+            inner = [body, orelse]
+        case ast.BoolOp(values=values):
+            inner = values
+        case ast.BinOp(left=left, op=ast.Add(), right=right):
+            inner = [left, right]
+        case (
+            ast.List(elts=values)
+            | ast.Tuple(elts=values)
+            | ast.Set(elts=values)
+            | ast.Dict(values=values)
+        ):
+            inner = [value for value in values if isinstance(value, ast.Constant)]
+            loose = True
+        case ast.Call(func=ast.Attribute(value=ast.Constant() as value)):
+            inner = [value]  # "…".encode()
+        case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name), args=args):
+            if name in _WRAPPERS:
+                inner = args
+            elif name in _READERS:
+                inner = [
+                    *args[1:],
+                    *(k.value for k in node.keywords if k.arg in _DEFAULTS),
+                ]
+    for part in inner:
+        yield from _texts_in(part, loose)
+
+
+def _named_in(node: ast.AST) -> Iterator[tuple[str, ast.AST | None, bool]]:
+    """The secrets ``node`` names: the name, what holds the value, whether it is loose."""
+    match node:
+        case ast.Assign(targets=targets, value=value):
+            for target in targets:
+                if (
+                    isinstance(target, ast.Tuple | ast.List)
+                    and isinstance(value, ast.Tuple | ast.List)
+                    and len(target.elts) == len(value.elts)
+                ):
+                    for one, its in zip(target.elts, value.elts, strict=True):
+                        yield _secret_name(one), its, False
+                else:
+                    yield _secret_name(target), value, False
+        case (
+            ast.AnnAssign(target=target, value=value)
+            | ast.AugAssign(target=target, value=value)
+            | ast.NamedExpr(target=target, value=value)
+        ):
+            yield _secret_name(target), value, False
+        case ast.Dict(keys=keys, values=values):
+            for key, value in zip(keys, values, strict=True):
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    if _IS_SECRET.fullmatch(key.value):
+                        yield key.value, value, False
+        case ast.keyword(arg=str(name), value=value) if _IS_SECRET.fullmatch(name):
+            yield name, value, False
+        case ast.arguments():
+            named = [*node.posonlyargs, *node.args]
+            pairs = [
+                *zip(
+                    named[len(named) - len(node.defaults) :],
+                    node.defaults,
+                    strict=False,
+                ),
+                *zip(node.kwonlyargs, node.kw_defaults, strict=True),
+            ]
+            for arg, value in pairs:
+                if _IS_SECRET.fullmatch(arg.arg):
+                    yield arg.arg, value, False
+        case ast.Compare(left=left, ops=[ast.In() | ast.NotIn()], comparators=[right]):
+            yield _secret_name(left), right, True
+        case ast.Compare(left=left, comparators=others):
+            sides = [left, *others]
+            for side in sides:
+                if name := _secret_name(side):
+                    for other in sides:
+                        yield name, other, True
+        case ast.Call(args=args, keywords=keywords):
+            # getenv("PASSWORD", "…"), config("PASSWORD", default="…")
+            for position, arg in enumerate(args):
+                if (
+                    isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                    and _IS_SECRET.fullmatch(arg.value)
+                ):
+                    for value in args[position + 1 :]:
+                        yield arg.value, value, False
+                    for keyword in keywords:
+                        if keyword.arg in _DEFAULTS:
+                            yield arg.value, keyword.value, False
+                    break
+
+
+def _hide_in_code(text: str, tree: ast.Module) -> tuple[str, int]:
+    """Write over the values of the secrets the code itself names, and how many."""
+    found: dict[tuple[int, int], tuple[int, int]] = {}
+    for node in ast.walk(tree):
+        for name, holder, loose in _named_in(node):
+            if not name:
+                continue
+            for constant, is_loose in _texts_in(holder, loose):
+                value = constant.value
+                if isinstance(value, bytes):
+                    value = value.decode("latin-1")
+                if (
+                    not value.strip()
+                    or value == HIDDEN
+                    or (is_loose and _is_sign(value, name))
+                    or value.startswith("-")  # "--token", "-t" of a command line
+                    or _VARIABLE.fullmatch(value)
+                    or _TEMPLATE.search(value)
+                    or _is_sentence(value, name)
+                ):
+                    continue
+                found[constant.lineno, constant.col_offset] = (
+                    constant.end_lineno,
+                    constant.end_col_offset,
+                )
+    if not found:
+        return text, 0
+    # ``ast`` counts the columns in bytes of UTF-8, and only "\n" ends a line here.
+    raw = text.encode("utf-8")
+    starts = [0]
+    for line in raw.split(b"\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    for (line, column), (end_line, end_column) in sorted(found.items(), reverse=True):
+        first, last = starts[line - 1] + column, starts[end_line - 1] + end_column
+        written = raw[first:last].decode("utf-8")
+        prefix, quote = _QUOTE.match(written).groups()
+        if rows := written.count("\n"):
+            # The lines keep their numbers.
+            quote, filled = '"""', HIDDEN + "\n" * rows
+        else:
+            filled = HIDDEN
+        raw = raw[:first] + f"{prefix}{quote}{filled}{quote}".encode() + raw[last:]
+    return raw.decode("utf-8"), len(found)
 
 
 def hide_secrets(text: str) -> tuple[str, int]:
-    """``text`` with the values that look like secrets written over, and how many."""
+    """``text`` with the values that look like secrets written over, and how many.
+
+    What the code names as a secret is found by reading it as code, wherever the value
+    stands. The patterns after that are for the comments, for what is inside a text and
+    for a file that is no Python of today.
+    """
     count = 0
 
     def named(match: re.Match) -> str:
@@ -155,6 +387,7 @@ def hide_secrets(text: str) -> tuple[str, int]:
             or _VARIABLE.fullmatch(value)
             or "{" in value
             or _is_sentence(value, match[1])
+            or not _opens(match.string[: match.start("q")], match["q"])
         ):
             return match[0]
         count += 1
@@ -188,9 +421,19 @@ def hide_secrets(text: str) -> tuple[str, int]:
 
     text = _PRIVATE_KEY.sub(private, text)
     text = _KNOWN.sub(known, text)
+    tree = _parsed(text)
+    by_name = _NAMED_IN_BROKEN
+    if tree is not None:
+        try:
+            text, count_in_code = _hide_in_code(text, tree)
+        except RecursionError:
+            pass  # Nested too deep to be walked: as a file that cannot be read.
+        else:
+            by_name = _NAMED
+            count += count_in_code
     lines = text.split("\n")
     for i, line in enumerate(lines):
-        line = _NAMED.sub(named, line)
+        line = by_name.sub(named, line)
         code, sign, comment = line.partition("#")
         if sign:
             line = code + sign + _COMMENTED.sub(commented, comment)
@@ -448,11 +691,8 @@ def read_folder(folder: str) -> FolderProject:
     files, names = [], set(texts)
     for name, text in texts.items():
         file: dict = {"path": name, "text": text}
-        try:
-            tree = ast.parse(text)
-        except SyntaxError, ValueError, RecursionError:
-            pass  # Broken or of another Python: it is still searched and shown.
-        else:
+        # Broken or of another Python: it is still searched and shown.
+        if (tree := _parsed(text)) is not None:
             file["parts"] = _parts_of(tree)
             file["values"] = _values_of(tree)
             file["uses"] = _uses_of(tree, name, names)

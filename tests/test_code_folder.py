@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import shutil
 import stat
@@ -294,3 +295,101 @@ def test_a_file_that_goes_away_meanwhile_is_left_out(tmp_path, no_git, monkeypat
     monkeypatch.setattr(code_folder, "_text_of", reading)
     project = read_folder(str(root))
     assert ([f["path"] for f in project.files], project.left_out) == (["b.py"], 1)
+
+
+@pytest.mark.parametrize(
+    ("code", "kept"),
+    [
+        ('d["password"] = "hunter2"', 'd["password"] = "***"'),
+        ('os.getenv("DB_PASSWORD", "hunter2")', 'os.getenv("DB_PASSWORD", "***")'),
+        ('x = os.getenv("DB_PASS") or "y"', 'x = os.getenv("DB_PASS") or "y"'),
+        ('db_pass = env.get("X", "hunter2")', 'db_pass = env.get("X", "***")'),
+        (
+            'key(token=config("T", default="a1"))',
+            'key(token=config("T", default="***"))',
+        ),
+        ('config("API_KEY", default="hunter2")', 'config("API_KEY", default="***")'),
+        ('if password == "hunter2": pass', 'if password == "***": pass'),
+        ('ok = "hunter2" != d.get("password")', 'ok = "***" != d.get("password")'),
+        (
+            'if input("password: ") == "hunter2": 1',
+            'if input("password: ") == "***": 1',
+        ),
+        ('ok = password.strip() in ("hunter2",)', 'ok = password.strip() in ("***",)'),
+        ('password = """hunter2"""', 'password = """***"""'),
+        ('password = "hun{ter2"', 'password = "***"'),
+        ("password = b'hunter2'", "password = b'***'"),
+        ('password = "hunter2".encode()', 'password = "***".encode()'),
+        ('password = old if old else "hunter2"', 'password = old if old else "***"'),
+        ('api_key = SecretStr("hunter2")', 'api_key = SecretStr("***")'),
+        ('PASSWORDS = {"me": "hunter2"}', 'PASSWORDS = {"me": "***"}'),
+        ('passwords["me"] = "hunter2"', 'passwords["me"] = "***"'),
+        ('def f(a, password="hunter2"): ...', 'def f(a, password="***"): ...'),
+        ('def f(*, b, password="hunter2"): ...', 'def f(*, b, password="***"): ...'),
+        ('(password := "hunter2")', '(password := "***")'),
+        ('password: str = ("hunter2")', 'password: str = ("***")'),
+        ('ж = "ж"; парола = "тайна"; я = 1', 'ж = "ж"; парола = "***"; я = 1'),
+        ("f\"{d.get('password', 'hunter2')}\"", "f\"{d.get('password', '***')}\""),
+    ],
+)
+def test_a_secret_is_found_wherever_the_code_names_it(code, kept):
+    assert hide_secrets(code) == (kept, 0 if code == kept else 1)
+    compile(kept, "x", "exec", ast.PyCF_ONLY_AST)
+
+
+def test_two_names_and_two_values():
+    assert hide_secrets('(user, token) = ("me", "a1b2")') == (
+        '(user, token) = ("me", "***")',
+        1,
+    )
+
+
+def test_a_value_on_more_lines_leaves_the_numbers_of_the_lines():
+    code = 'password = (\n    "hun"\n    "ter2"\n)\nx = 1\n'
+    hidden, count = hide_secrets(code)
+    assert count == 1
+    assert "hun" not in hidden
+    assert "ter2" not in hidden
+    assert ast.parse(hidden).body[1].lineno == 5
+
+
+def test_a_file_of_another_python_is_looked_at_too():
+    code = (
+        'print "x"\nd["password"] = "hunter2"\nif password == "hunter2": pass\n'
+        'p = os.getenv("DB_PASSWORD", "hunter2")\n'
+    )
+    hidden, count = hide_secrets(code)
+    assert (count, "hunter2" in hidden) == (3, False)
+
+
+def test_code_that_is_nested_too_deep_is_looked_at_by_its_lines(monkeypatch):
+    def too_deep(*_args):
+        raise RecursionError
+
+    monkeypatch.setattr("views.code_folder._hide_in_code", too_deep)
+    assert hide_secrets('d["password"] = "hunter2"') == ('d["password"] = "***"', 1)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "pk_constraint_name_list = 1",
+        "x = risk.sk_learn_pipeline_steps",
+        "sk_test_connection_timeout = 3",
+        'if token == "(": pass',
+        'if token in ("and", "while"): pass',
+        'tokens = {"root": [("keyword1", Name)]}',
+        'TOKEN_URL = "https://x/{token}"',
+        'p.add_argument("--token", "-t", help="one")',
+        'password = ""',
+        "def f(password=None, *, token): ...",
+    ],
+)
+def test_a_name_or_a_sign_of_the_program_is_no_secret(code):
+    assert hide_secrets(code) == (code, 0)
+
+
+def test_a_key_of_stripe_is_hidden_in_any_place():
+    # Put together here, so that nobody takes this file for one with a key in it.
+    key = "sk_" + "live_" + "4a5B" * 6
+    assert hide_secrets(f'go("{key}")') == ('go("***")', 1)
