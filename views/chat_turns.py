@@ -321,8 +321,9 @@ class ChatTurnsMixin:
         Nothing is sent while an answer is written or when the field is empty; for a
         text over the limit of the backend a file is offered instead.
         """
-        if self._is_streaming:
-            # A response is already being streamed - ignore double submits.
+        if self._is_streaming or self._emptying == self.session_id:
+            # A response is already being streamed - ignore double submits. Or the
+            # conversation is on its way to the archive: the text waits in the field.
             return
 
         text = (self.input_field.value or "").strip()
@@ -354,7 +355,7 @@ class ChatTurnsMixin:
         answer, not that message. A button under an answer that is no longer the last
         one only goes away - the question it answered is over.
         """
-        if self._is_streaming:
+        if self._is_streaming or self._emptying == self.session_id:
             return
         if message is not self._last_assistant_msg:
             message.hide_yes_buttons()
@@ -409,6 +410,13 @@ class ChatTurnsMixin:
         try:
             # The answer is about the code as it is now (views.chat_project).
             await self._read_project_again(session_id)
+            if self._stop_generation:
+                # "Спри", or another chat was opened, while the code was read: nothing
+                # was sent, and nothing is.
+                stopped = True
+                if session_id != self.session_id and fallback_user_text:
+                    self._keep_unsent(session_id, fallback_user_text)
+                return
             error = await self._stream_response(
                 chat_message,
                 self.api_client.stream_chat(
@@ -489,6 +497,8 @@ class ChatTurnsMixin:
         answer would be replaced.
         """
         if self._is_streaming or self._checking_turn:
+            return
+        if self._emptying == self.session_id:
             return
         if not self._last_assistant_msg or not self._last_assistant_row:
             return
@@ -623,6 +633,26 @@ class ChatTurnsMixin:
             return False
         await self._send_again(failed, turn)
         return False
+
+    def _unsent_message(self, messages: list):
+        """The failed message on the screen that ``messages`` of the backend lack.
+
+        It is nowhere else, so a history that is drawn keeps it (``_keep_on_screen``).
+        ``None``: there is none, or the backend has it after all.
+        """
+        last = self._last_assistant_msg
+        if last is None or last.failed_turn is None:
+            return None
+        stored = stored_part(messages, last.failed_turn)
+        return last if stored is Stored.NOTHING else None
+
+    def _keep_on_screen(self, failed) -> None:
+        """Leave "Опитай отново" with a message that was not sent, below the history."""
+        if self._last_assistant_msg is not None:
+            self._last_assistant_msg.set_regenerate_visible(False)
+        self._last_assistant_msg = failed
+        self._last_assistant_row = failed.row
+        failed.set_regenerate_visible(True)
 
     async def _send_again(self, failed, turn: FailedTurn) -> None:
         """Send a message the backend never got, in the place of the attempt that failed."""

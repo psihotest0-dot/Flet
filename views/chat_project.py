@@ -62,8 +62,9 @@ class ChatProjectMixin:
     def _build_project_row(self) -> ft.Row:
         """The row of the chip of the project (hidden while there is none)."""
         self.code_project: CodeProject | None = None
-        # The state of a folder on the disk when it was last given to the backend.
-        self._project_stamps: dict[str, str] = {}
+        # The state of a folder on the disk when it was last given to the backend, for
+        # each chat: every one has a copy of the code of its own there.
+        self._project_stamps: dict[tuple[str, str], str] = {}
         # The folders the person was told cannot be read any more.
         self._project_warned: set[str] = set()
         return ft.Row(spacing=6, visible=False)
@@ -189,7 +190,7 @@ class ChatProjectMixin:
         stamp = await asyncio.to_thread(folder_stamp, folder)
         read = await asyncio.to_thread(read_folder, folder)
         project = await self.api_client.put_session_project(session_id, read.payload())
-        self._project_stamps[folder] = stamp
+        self._project_stamps[session_id, folder] = stamp
         self._project_warned.discard(folder)
         return project, read.left_out, read.hidden
 
@@ -205,7 +206,7 @@ class ChatProjectMixin:
         folder = project.folder
         try:
             stamp = await asyncio.to_thread(folder_stamp, folder)
-            if self._project_stamps.get(folder) == stamp:
+            if self._project_stamps.get((session_id, folder)) == stamp:
                 return
             read = await asyncio.to_thread(read_folder, folder)
             if read.digest != project.digest:
@@ -215,7 +216,7 @@ class ChatProjectMixin:
                 if session_id == self.session_id:
                     self.code_project = fresh
                     self._render_project()
-            self._project_stamps[folder] = stamp
+            self._project_stamps[session_id, folder] = stamp
             self._project_warned.discard(folder)
         except Exception as ex:
             logger.warning(

@@ -227,6 +227,9 @@ class ChatView(
         self._reload_after_turn = False
         # "Опитай отново" asks the backend what it has of a message that failed.
         self._checking_turn = False
+        # The chat whose conversation the backend is archiving or deleting right now: a
+        # message sent into it would go with it.
+        self._emptying: str | None = None
         self._older_row: ft.Control | None = None
         self._older_button: ft.TextButton | None = None
         self._loading_older = False
@@ -678,17 +681,17 @@ class ChatView(
         if history:
             self._load_task = self.page_ref.run_task(self.load_history)
 
-    def read_again(self) -> None:
+    def read_again(self, history: bool = False) -> None:
         """The backend answers again: read what could not be read while it was away.
 
-        The history only when no message is on the screen. One that was not sent stands
-        there alone with its "Опитай отново", and a history drawn over it would take it
-        away.
+        The history only when no message is on the screen: drawn again it takes the
+        reader to the end. ``history`` asks for it all the same - the messages on the
+        screen are those of another backend.
         """
         if self.page_ref is None:
             return
         self.page_ref.run_task(self.load_paired_sessions)
-        self._load_conversation(history=not self._messages_on_screen())
+        self._load_conversation(history=history or not self._messages_on_screen())
         self._ask_for_news()
 
     async def _may_leave_answer(self) -> bool:
@@ -899,15 +902,12 @@ class ChatView(
             )
             return
 
+        old_id = self.session_id
         name = next(
-            (
-                opt.text
-                for opt in self.session_dropdown.options
-                if opt.key == self.session_id
-            ),
+            (opt.text for opt in self.session_dropdown.options if opt.key == old_id),
             "Този чат",
         )
-        shared = is_paired_session(self.session_id)
+        shared = is_paired_session(old_id)
         choice = await choice_dialog(
             self.page_ref,
             "Изтриване на чата",
@@ -926,13 +926,14 @@ class ChatView(
                 Choice(TO_ARCHIVE, "В архива"),
             ],
         )
-        if choice is None:
+        if choice is None or self._is_streaming or self.session_id != old_id:
             return
 
-        old_id = self.session_id
         archived = await self._clear_on_backend(old_id, name, choice)
         if archived is None:
             return
+        # Another chat may have been opened while the backend was at it: it stays open.
+        open_id = self.session_id
 
         settings = self.settings
         snapshot = settings.snapshot()
@@ -941,6 +942,8 @@ class ChatView(
         new_id = reset_chat_session(settings, old_id)
         if new_id is None:
             return
+        if open_id != old_id:
+            settings.session_id = open_id
 
         if not save_settings(settings):
             # The settings stay as they were, under the old id - which the backend left
@@ -953,7 +956,8 @@ class ChatView(
                 old_id[:8],
                 "archived" if archived else "deleted",
             )
-            self._activate_session(old_id, reload_history=False)
+            if open_id == old_id:
+                self._activate_session(old_id, reload_history=False)
             show_snackbar(
                 self.page_ref,
                 f"{SETTINGS_NOT_SAVED_TEXT} "
@@ -975,11 +979,16 @@ class ChatView(
                 new_id[:8],
             )
 
-        self._apply_session_options(normalize_chat_sessions(settings), new_id)
+        self._apply_session_options(
+            normalize_chat_sessions(settings), new_id if open_id == old_id else open_id
+        )
         # The conversation is gone, not what was being written next.
         self._move_draft(old_id, new_id)
-        # The new session has no history to fetch, so only the screen is cleared.
-        self._activate_session(new_id, reload_history=False)
+        if open_id == old_id:
+            # The new session has no history to fetch, so only the screen is cleared.
+            self._activate_session(new_id, reload_history=False)
+        else:
+            self._mark_chats()
         show_snackbar(
             self.page_ref,
             "Разговорът е в архива (бутонът „Архив на разговорите“ горе). Спомените са запазени."
@@ -994,8 +1003,9 @@ class ChatView(
         """Archive or delete a conversation; ``None`` (and a message) when that failed.
 
         ``True``: it is in the archive; ``False``: it is deleted, or there was nothing
-        in it to keep.
+        in it to keep. Nothing is sent into that chat meanwhile (``_emptying``).
         """
+        self._emptying = session_id
         try:
             if choice == TO_ARCHIVE:
                 return (
@@ -1015,6 +1025,8 @@ class ChatView(
                 f"Разговорът не беше изтрит, чатът е непроменен. {describe_error(ex)}",
             )
             return None
+        finally:
+            self._emptying = None
         return False
 
     async def on_remove_chat_click(self, e=None):
@@ -1056,16 +1068,21 @@ class ChatView(
         archived = await self._clear_on_backend(old_id, name, TO_ARCHIVE)
         if archived is None:
             return
+        # Another chat may have been opened while the backend was at it: it stays open.
+        open_id = self.session_id
 
         settings = self.settings
         snapshot = settings.snapshot()
         next_id = remove_chat_session(settings, old_id)
         if next_id is None:
             return
+        if open_id != old_id:
+            settings.session_id = next_id = open_id
         if not save_settings(settings):
             # The chat stays in the list, empty: that is what the backend has now.
             settings.restore(snapshot)
-            self._activate_session(old_id, reload_history=False)
+            if open_id == old_id:
+                self._activate_session(old_id, reload_history=False)
             show_snackbar(self.page_ref, SETTINGS_NOT_SAVED_TEXT)
             return
         logger.info(
@@ -1076,7 +1093,8 @@ class ChatView(
         # What was typed goes with the chat, as the question said.
         self._put_input(old_id, "")
         self._apply_session_options(normalize_chat_sessions(settings), next_id)
-        self._activate_session(next_id)
+        if open_id == old_id:
+            self._activate_session(next_id)
         show_snackbar(
             self.page_ref,
             f"„{name}“ е махнат от списъка."
@@ -1171,7 +1189,11 @@ class ChatView(
         self._input_text = text
 
     async def load_history(self, *_args):
-        """Render the session history with a single UI update at the end."""
+        """Render the session history with a single UI update at the end.
+
+        A message that did not reach the backend is only on the screen: it stays there,
+        below the history.
+        """
         session_id = self.session_id
         if self._is_streaming:
             # What is read now would lack the answer that is being written.
@@ -1207,6 +1229,7 @@ class ChatView(
             self._reload_after_turn = True
             return
 
+        unsent = self._unsent_message(messages)
         self.chat_list.controls.clear()
         self._last_assistant_msg = None
         self._last_assistant_row = None
@@ -1238,6 +1261,8 @@ class ChatView(
             )
             for msg in visible
         ]
+        if unsent is not None:
+            self.chat_list.controls += [unsent.failed_turn.question_row, unsent.row]
 
         self._show_empty_state(not self.chat_list.controls)
         # One update + one scroll for the whole history instead of one per message.
@@ -1246,6 +1271,8 @@ class ChatView(
         self.scroll_to_bottom(settle=True)
 
         self._offer_again(drawn, last_answer(visible))
+        if unsent is not None:
+            self._keep_on_screen(unsent)
 
     def _show_history_retry(self) -> None:
         """An empty chat whose history did not come: a line with "Опитай отново".

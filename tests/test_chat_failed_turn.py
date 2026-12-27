@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
-from helpers import mounted
+from helpers import mounted, real_session
 
 from api.errors import APIError, StreamError
 from api.models import Message
@@ -16,6 +16,7 @@ from state.settings import Settings, load_settings, save_settings
 from views.chat import ChatView
 from views.chat_paired import EMPTY_TAIL
 from views.chat_turns import ACTIVITY_CHECKING_TEXT, FailedTurn, Stored, stored_part
+from views.ui_utils import is_mounted
 
 CHAT_1 = "11111111-1111-1111-1111-111111111111"
 CHAT_2 = "22222222-2222-2222-2222-222222222222"
@@ -535,3 +536,84 @@ async def test_a_history_that_failed_is_drawn_when_the_backend_is_back(
     with mounted(ChatView):
         await view.load_history()
     assert shown(view) == [("user", "first"), ("assistant", "one")]
+
+
+# ============================================ a history drawn over a failed message
+@pytest.mark.asyncio
+async def test_a_history_read_again_leaves_the_message_that_was_not_sent(
+    view, mock_api_client
+):
+    await load(view, mock_api_client, FIRST)
+    mock_api_client.stream_chat = stream(error=OFFLINE)
+    await send(view, "second")
+    failed = view._last_assistant_msg
+    bill = [said("q2", "user", "bill.pdf"), said("a2", "assistant", "read it")]
+
+    await load(view, mock_api_client, FIRST + bill)
+
+    assert shown(view)[:5] == [
+        ("user", "first"),
+        ("assistant", "one"),
+        ("user", "bill.pdf"),
+        ("assistant", "read it"),
+        ("user", "second"),
+    ]
+    assert view._last_assistant_msg is failed
+    assert view._last_assistant_row is view.chat_list.controls[-1]
+    answers = [m for m in view._messages_on_screen() if m.role == "assistant"]
+    offered = [m for m in answers if m.regenerate_btn.visible]
+    assert offered == [failed], "one button, under the message that failed"
+
+    # The button sends it: the backend does not have it.
+    mock_api_client.stream_chat = stream(TextChunk("two"))
+    await view.regenerate_last()
+
+    assert mock_api_client.stream_chat.call_args.kwargs["content"] == "second"
+    assert shown(view)[-2:] == [("user", "second"), ("assistant", "two")]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_message_the_backend_has_is_drawn_once(view, mock_api_client):
+    await load(view, mock_api_client, FIRST)
+    mock_api_client.stream_chat = stream(error=StreamError("cut"))
+    await send(view, "second")
+
+    await load(
+        view,
+        mock_api_client,
+        [*FIRST, said("q2", "user", "second"), said("a2", "assistant", "two")],
+    )
+
+    assert shown(view)[2:] == [("user", "second"), ("assistant", "two")]
+
+
+@pytest.mark.asyncio
+async def test_flet_itself_takes_the_unsent_message_back_under_the_history(
+    mock_api_client,
+):
+    # The same rows are taken off and put back in one update: a mock page takes all.
+    session, connection = real_session()
+    for name in ("list_telegram_sessions", "list_attachments"):
+        setattr(mock_api_client, name, AsyncMock(return_value=[]))
+    mock_api_client.get_messages = AsyncMock(return_value=[])
+    mock_api_client.stream_chat = stream(error=OFFLINE)
+    view = ChatView(session.page, mock_api_client)
+    session.page.add(view)
+    await send(view, "second")
+    failed = view._last_assistant_msg
+
+    connection.sent.clear()
+    await load(view, mock_api_client, FIRST)
+
+    assert connection.sent, "the client was told"
+    assert shown(view)[:3] == [
+        ("user", "first"),
+        ("assistant", "one"),
+        ("user", "second"),
+    ]
+    assert is_mounted(failed)
+    # Neither is frozen: both can still be changed.
+    failed.set_regenerate_visible(False)
+    failed.failed_turn.question_row.visible = False
+    session.page.update()
+    view.will_unmount()

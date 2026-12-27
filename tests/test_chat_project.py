@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -229,3 +230,85 @@ async def test_a_folder_that_is_gone_does_not_stop_the_message(
     assert mock_api_client.stream_chat.call_count == 2
     snack.assert_called_once()
     assert "по кода, който е прочела преди" in snack.call_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_each_chat_gets_the_changed_code_of_the_same_folder(
+    mock_page, mock_api_client, folder
+):
+    view = make_view(mock_page, mock_api_client)
+    given = []
+    put = mock_api_client.put_session_project.side_effect
+
+    async def putting(session_id, payload):
+        given.append(session_id)
+        return await put(session_id, payload)
+
+    async def answer(**_kwargs):
+        yield TextChunk("Ето.")
+
+    mock_api_client.put_session_project = AsyncMock(side_effect=putting)
+    mock_api_client.stream_chat = MagicMock(side_effect=answer)
+    before = attached(folder)
+    (folder / "app.py").write_text("SECONDS = 6000\n", "utf-8")
+
+    for chat in (CHAT_1, CHAT_2):
+        view.session_id = chat
+        view.code_project = before
+        view.input_field.value = "къде е?"
+        await view.send_message_click(None)
+
+    assert given == [CHAT_1, CHAT_2]
+
+
+async def stop_while_the_code_is_read(view, monkeypatch, stop) -> None:
+    """Send a message and call ``stop`` before the folder has been looked at."""
+    reading, go_on = asyncio.Event(), asyncio.Event()
+
+    async def read_again(_session_id):
+        reading.set()
+        await go_on.wait()
+
+    monkeypatch.setattr(view, "_read_project_again", read_again)
+    view.input_field.value = "къде е?"
+    sending = asyncio.ensure_future(view.send_message_click(None))
+    await reading.wait()
+    await stop()
+    go_on.set()
+    await sending
+
+
+@pytest.mark.asyncio
+async def test_stop_while_the_code_is_read_sends_nothing(
+    mock_page, mock_api_client, monkeypatch
+):
+    view = make_view(mock_page, mock_api_client)
+    mock_api_client.stream_chat = MagicMock()
+
+    await stop_while_the_code_is_read(
+        view, monkeypatch, lambda: view.stop_generation_click(None)
+    )
+
+    mock_api_client.stream_chat.assert_not_called()
+    assert view._is_streaming is False
+    last = view._last_assistant_msg
+    assert last.stopped_note.visible is True
+    assert last.failed_turn.text == "къде е?", "Опитай отново sends it"
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_was_not_sent_waits_in_the_chat_that_was_left(
+    mock_page, mock_api_client, monkeypatch
+):
+    view = make_view(mock_page, mock_api_client)
+    mock_api_client.stream_chat = MagicMock()
+
+    async def leave():
+        view.input_field.value = "и още нещо"
+        view._activate_session(CHAT_2)
+
+    await stop_while_the_code_is_read(view, monkeypatch, leave)
+
+    mock_api_client.stream_chat.assert_not_called()
+    assert view._drafts[CHAT_1] == "къде е?\n\nи още нещо"
+    assert not view.input_field.value

@@ -932,9 +932,13 @@ class APIClient:
                 _log_http_error(e.response, error)
                 raise error from e
 
-            async for sse in event_source.aiter_sse():
-                if sse.data == "[DONE]":
-                    break
-                for event in parse_frame(sse.event, sse.data):
-                    yield event
-        self._tell_of_write()
+            try:
+                async for sse in event_source.aiter_sse():
+                    if sse.data == "[DONE]":
+                        break
+                    for event in parse_frame(sse.event, sse.data):
+                        yield event
+            finally:
+                # Also after "Спри" and after a break: the turn may have kept a bill
+                # or a reminder before it.
+                self._tell_of_write()

@@ -84,6 +84,12 @@ def test_invalid_base_urls_are_refused(raw):
 
 
 # ----------------------------------------------------------------------- save
+@pytest.mark.parametrize("url", ["http://[::1", "http://[x]:8080"])
+def test_an_address_that_cannot_be_read_is_refused_in_bulgarian(url):
+    with pytest.raises(ValueError, match="Невалиден адрес"):
+        validate_base_url(url)
+
+
 def test_invalid_url_is_not_saved(dialog, saved):
     dialog.open(SAVED_URL)
     dialog.base_url_field.value = "ftp://host"

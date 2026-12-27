@@ -329,6 +329,9 @@ def main(page: ft.Page):
             badge_watch.start_over()
             # The tooltip and the banner name the address.
             show_connection()
+            # What is on the screen came from the old one.
+            chat_view.read_again(history=True)
+            reload_tab(open_index)
         chat_view.set_display_name(settings.display_name)
 
         show_snackbar(page, "Настройките са запазени успешно!", success=True)

@@ -204,3 +204,20 @@ async def test_the_filter_asks_the_backend_in_its_words(view, mock_api_client):
     await view.load_memories()
 
     mock_api_client.list_memories.assert_awaited_once_with(status="candidate")
+
+
+@pytest.mark.asyncio
+async def test_activating_a_memory_leaves_what_is_typed_in_it(view, mock_api_client):
+    await load(view, mock_api_client, memory("m1", "old", "candidate"))
+    (card,) = view.list_column.controls
+    card._edit(None)
+    card.content_field.value = "a long text being written"
+    card.importance_dropdown.value = "9"
+    mock_api_client.update_memory = AsyncMock(return_value=memory("m1", "old"))
+
+    await card._activate(None)
+
+    assert card.is_edited is True
+    assert card.content_field.value == "a long text being written"
+    assert card.importance_dropdown.value == "9"
+    assert card.status_text.value == "активен"

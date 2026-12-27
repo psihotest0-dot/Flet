@@ -324,7 +324,8 @@ class MemoryCard(ft.Container):
             return
 
         self.view.replace_memory(updated)
-        self.apply(updated)
+        # Not ``apply``: the memory may be open for editing, with something typed.
+        self.refresh(updated)
         show_snackbar(self.view.page_ref, "Споменът е активиран!", success=True)
 
     async def _delete(self, e):

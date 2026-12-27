@@ -551,3 +551,89 @@ def test_a_settings_file_from_before_archiving_still_loads(isolated_settings):
 
     assert settings.archived_chats == []
     assert (settings.user_id, settings.session_id) == ("user-1", CHAT_1)
+
+
+# ------------------------------------------- the user goes on while the backend works
+def meanwhile(view, api, name: str, what) -> None:
+    """``what`` happens while the backend is at the request ``name``."""
+    result = getattr(api, name).return_value
+
+    async def answer(*_args):
+        await what()
+        return result
+
+    setattr(api, name, AsyncMock(side_effect=answer))
+
+
+@pytest.mark.parametrize("saved", [True, False])
+@pytest.mark.asyncio
+async def test_a_chat_opened_during_the_deletion_stays_open(
+    mock_page, mock_api_client, saved
+):
+    seed(CHAT_1)
+    view = make_view(mock_page, mock_api_client)
+    view._set_input("draft of the first")
+
+    async def leave():
+        view._activate_session(CHAT_2)
+        view.settings.session_id = CHAT_2
+        view.add_message("user", "here", notify=False)
+
+    meanwhile(view, mock_api_client, "delete_session", leave)
+
+    with confirming(True), patch("views.chat.save_settings", return_value=saved):
+        await view.on_delete_chat_click(None)
+
+    assert view.session_id == CHAT_2
+    assert view.settings.session_id == CHAT_2
+    assert len(view.chat_list.controls) == 1, "its messages stay on the screen"
+    first = dropdown_keys(view)[0]
+    assert (first == CHAT_1) is not saved
+    assert view._drafts[first] == "draft of the first"
+    if saved:
+        assert view.session_dropdown.value == CHAT_2
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_sent_into_a_conversation_that_is_being_deleted(
+    mock_page, mock_api_client
+):
+    seed(CHAT_1)
+    view = make_view(mock_page, mock_api_client)
+    answer = view.add_message("assistant", "да или не?", notify=False)
+    view._last_assistant_msg, view._last_assistant_row = answer, answer.row
+    mock_api_client.stream_chat = MagicMock()
+    mock_api_client.regenerate_chat = MagicMock()
+
+    async def send():
+        view._set_input("късно")
+        await view.send_message_click(None)
+        await view.send_answer(answer, "да")
+        await view.regenerate_last()
+
+    meanwhile(view, mock_api_client, "delete_session", send)
+
+    with confirming(True):
+        await view.on_delete_chat_click(None)
+
+    mock_api_client.stream_chat.assert_not_called()
+    mock_api_client.regenerate_chat.assert_not_called()
+    assert view.input_field.value == "късно", "it waits in the field"
+    assert view._emptying is None
+
+
+@pytest.mark.asyncio
+async def test_a_chat_opened_behind_the_question_is_not_deleted(
+    mock_page, mock_api_client
+):
+    seed(CHAT_1)
+    view = make_view(mock_page, mock_api_client)
+
+    async def choose(*_args):
+        view._activate_session(CHAT_2)
+        return DELETE_FOR_GOOD
+
+    with patch("views.chat.choice_dialog", new=choose):
+        await view.on_delete_chat_click(None)
+
+    mock_api_client.delete_session.assert_not_awaited()

@@ -187,9 +187,12 @@ async def test_a_chat_left_while_it_is_emptied_keeps_its_text(view, mock_api_cli
     with patch("views.chat.choice_dialog", new=AsyncMock(return_value=TO_ARCHIVE)):
         await view.on_delete_chat_click(None)
 
-    assert view.session_id not in (CHAT_1, CHAT_2)
-    assert view.input_field.value == "за първия"
-    assert view._drafts == {CHAT_2: "за втория"}
+    # The chat the person went to stays open; the text waits in the emptied one.
+    assert view.session_id == CHAT_2
+    assert view.input_field.value == "за втория"
+    emptied = view.session_dropdown.options[0].key
+    assert emptied != CHAT_1
+    assert view._drafts == {emptied: "за първия"}
 
 
 @pytest.mark.parametrize("text", ["започнато", ""])

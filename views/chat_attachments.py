@@ -296,7 +296,7 @@ class ChatAttachmentsMixin:
             if not accepted:
                 return
             if await self._attach_text_as_file(pasted):
-                self._put_input(session_id, previous)
+                self._swap_input(session_id, text, previous, pasted, "")
         finally:
             self._offering = False
 
@@ -342,6 +342,7 @@ class ChatAttachmentsMixin:
                 return
             name = await self._attach_text_as_file(text)
             if name:
-                self._put_input(session_id, f"Виж прикачения файл {name}.")
+                note = f"Виж прикачения файл {name}."
+                self._swap_input(session_id, text, note, text, note)
         finally:
             self._offering = False

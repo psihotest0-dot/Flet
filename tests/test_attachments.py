@@ -805,3 +805,57 @@ def test_leaving_a_conversation_stops_reading_its_files(view):
 
     task.cancel.assert_called_once()
     assert view._attachments_task is None
+
+
+def typing_during_the_upload(view: ChatView, api, text: str) -> None:
+    """The user goes on typing while the file travels."""
+
+    async def upload(_session, name, _text):
+        view.input_field.value = text
+        return attachment(name)
+
+    api.upload_attachment = AsyncMock(side_effect=upload)
+
+
+@pytest.mark.asyncio
+async def test_what_is_typed_while_a_paste_is_attached_stays(view, mock_api_client):
+    await type_text(view, "Виж: ")
+    typing_during_the_upload(view, mock_api_client, f"Виж: {long_code()} и кажи")
+
+    with confirming(True), snackbars():
+        await type_text(view, "Виж: " + long_code())
+
+    assert view.input_field.value == "Виж:  и кажи"
+
+
+@pytest.mark.asyncio
+async def test_what_is_typed_while_a_long_message_is_attached_stays(
+    view, mock_api_client
+):
+    view._set_input(too_long())
+    typing_during_the_upload(view, mock_api_client, "нещо друго")
+
+    with confirming(True), snackbars():
+        await view.send_message_click(None)
+
+    assert view.input_field.value == "нещо друго"
+
+
+@pytest.mark.asyncio
+async def test_a_file_stored_after_another_chat_was_opened_changes_its_draft(
+    view, mock_api_client
+):
+    first, text = view.session_id, too_long()
+    view._set_input(text)
+
+    async def upload(_session, name, _text):
+        view._activate_session("22222222-2222-2222-2222-222222222222")
+        view._set_input("в другия чат")
+        return attachment(name)
+
+    mock_api_client.upload_attachment = AsyncMock(side_effect=upload)
+    with confirming(True), snackbars():
+        await view.send_message_click(None)
+
+    assert view.input_field.value == "в другия чат"
+    assert view._drafts[first].startswith("Виж прикачения файл")

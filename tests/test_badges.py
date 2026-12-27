@@ -264,6 +264,12 @@ async def test_the_client_tells_of_an_accepted_write_and_of_the_end_of_an_answer
             assert told == [1], "Lili is still writing"
         assert told == [1, 1]
 
+        # "Спри": the stream is closed after its first event.
+        events = client.stream_chat("s", "здравей")
+        await anext(events)
+        await events.aclose()
+        assert told == [1, 1, 1], "what was kept before that counts too"
+
 
 @pytest.fixture
 def app(monkeypatch, mock_page):

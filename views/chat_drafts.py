@@ -65,6 +65,28 @@ class ChatDraftsMixin:
             self._keep_draft(session_id, text)
             self._mark_chats()
 
+    def _swap_input(
+        self, session_id: str, text: str, instead: str, part: str, by: str
+    ) -> None:
+        """After a wait: ``instead`` in the field of a chat, if it still holds ``text``.
+
+        The person may have gone on typing meanwhile: then only ``part`` is replaced
+        ``by`` its other words, and what they have added stays.
+        """
+        now = self._drafts.get(session_id, "")
+        if session_id == self.session_id:
+            now = self.input_field.value or ""
+        if now.strip() != text.strip():
+            instead = now.replace(part, by, 1)
+        self._put_input(session_id, instead)
+
+    def _keep_unsent(self, session_id: str, text: str) -> None:
+        """A message that was not sent waits in its chat, before what is begun there."""
+        begun = self._drafts.get(session_id, "")
+        if session_id == self.session_id:
+            begun = self.input_field.value or ""
+        self._put_input(session_id, "\n\n".join(filter(None, (text, begun))))
+
     def _mark_chats(self) -> None:
         """Show in the list which chats have something new or a message that was begun.
 

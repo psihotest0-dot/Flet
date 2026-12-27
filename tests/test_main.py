@@ -245,6 +245,21 @@ async def test_saving_the_address_keeps_a_chat_opened_after_the_start(
     assert saved.user_id == USER_ID
 
 
+def test_a_new_address_reads_the_chat_and_the_open_tab_again(
+    start_app, settings_dialog_spy, mock_page
+):
+    tabs = start_app()
+    chat_view = tab_view(tabs, "Чат")
+    chat_view.add_message("user", "from the old backend", notify=False)
+    mock_page.run_task.reset_mock()
+
+    settings_dialog_spy["on_save"]("http://localhost:8080", "Ти")
+    assert mock_page.run_task.call_count == 0, "the same address"
+
+    settings_dialog_spy["on_save"]("http://127.0.0.1:9000", "Ти")
+    mock_page.run_task.assert_any_call(chat_view.load_history)
+
+
 def test_a_backend_reached_over_plain_http_is_noted_in_the_log(start_app, caplog):
     save_settings(Settings(user_id=USER_ID, base_url="http://192.168.1.20:8080"))
 
@@ -319,7 +334,10 @@ def test_saving_settings_never_closes_the_client(
 
     settings_dialog_spy["on_save"](new_url, "Ти")
 
-    mock_page.run_task.assert_not_called()
+    # A new address reads the chat again; the client is not closed by any task.
+    started = [call.args[0] for call in mock_page.run_task.call_args_list]
+    assert client.aclose not in started
+    assert bool(started) is (new_url != "http://localhost:8080")
     assert client.client.is_closed is False
     assert client.base_url == new_url
 

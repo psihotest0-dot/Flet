@@ -47,7 +47,10 @@ def validate_base_url(value: str | None) -> str:
     if not url.lower().startswith(("http://", "https://")):
         raise ValueError("Адресът трябва да започва с http:// или https://")
 
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # http://[::1
+        raise ValueError("Невалиден адрес.") from None
     try:
         _ = parts.port  # raises for a non-numeric or out-of-range port
     except ValueError:

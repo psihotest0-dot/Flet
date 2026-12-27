@@ -260,3 +260,30 @@ def test_what_may_not_be_removed_changes_nothing(ids, session_id):
 
     assert remove_chat_session(settings, session_id) is None
     assert settings.model_dump() == before
+
+
+@pytest.mark.parametrize("saved", [True, False])
+@pytest.mark.asyncio
+async def test_a_chat_opened_while_another_is_removed_stays_open(
+    make_view, mock_api_client, saved
+):
+    view = make_view(CHAT_1, CHAT_2, CHAT_3, active=CHAT_1)
+
+    async def archive(*_args):
+        view._activate_session(CHAT_3)
+        view.settings.session_id = CHAT_3
+        view.add_message("user", "here", notify=False)
+        return ArchiveResult(archived=True, archive_id="archived:1")
+
+    mock_api_client.archive_session = AsyncMock(side_effect=archive)
+
+    with (
+        answering(True),
+        patch("views.chat.show_snackbar"),
+        patch("views.chat.save_settings", return_value=saved),
+    ):
+        await view.on_remove_chat_click(None)
+
+    assert view.session_id == view.settings.session_id == CHAT_3
+    assert len(view.chat_list.controls) == 1, "its messages stay on the screen"
+    assert keys(view) == ([CHAT_2, CHAT_3] if saved else [CHAT_1, CHAT_2, CHAT_3])
