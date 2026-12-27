@@ -292,12 +292,13 @@ async def choice_dialog(
     title: str,
     message: str,
     choices: list[Choice],
-    cancel_text: str = "Отказ",
+    cancel_text: str | None = "Отказ",
 ) -> str | None:
     """Awaitable modal question with several answers; the key of the one chosen.
 
     ``None`` when the user cancels or there is no page. The buttons follow the cancel
-    button in the order given, so the last is the one under the hand.
+    button in the order given, so the last is the one under the hand. Without a
+    ``cancel_text`` one of the answers has to be chosen.
     """
     if page is None:
         return None
@@ -320,8 +321,14 @@ async def choice_dialog(
         modal=True,
         title=ft.Text(title),
         content=ft.Text(message),
-        actions=[ft.TextButton(cancel_text, on_click=lambda e: close(None))]
-        + [button(choice) for choice in choices],
+        actions=[
+            *(
+                [ft.TextButton(cancel_text, on_click=lambda e: close(None))]
+                if cancel_text
+                else []
+            ),
+            *(button(choice) for choice in choices),
+        ],
         actions_alignment=ft.MainAxisAlignment.END,
     )
 

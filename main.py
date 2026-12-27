@@ -1,10 +1,11 @@
 """The window of the client: the menu, the tabs, the connection and the start of it all.
 
-``main`` builds the window for one session: the settings and the look, the one
-``APIClient`` everything shares, the side menu with a view for each tab (``TABS``; all
-but the chat are built when first opened), the health poll with its indicator and
-banners, the badges, and the clean-up when the window closes. The logging to
-``app.log`` is set up here too.
+``main`` finds the settings; when they are lost and a copy is there, the person is asked
+first (``views.settings_copy``). ``build_window`` makes the window for one session: the
+settings and the look, the one ``APIClient`` everything shares, the side menu with a
+view for each tab (``TABS``; all but the chat are built when first opened), the health
+poll with its indicator and banners, the badges, and the clean-up when the window
+closes. The logging to ``app.log`` is set up here too.
 """
 
 import asyncio
@@ -27,8 +28,11 @@ from state.settings import (
     MIN_WINDOW_SIZE,
     THEME_DARK,
     THEME_LIGHT,
-    load_settings,
+    Settings,
+    SettingsCopy,
+    find_settings,
     save_settings,
+    use_copy,
 )
 from views import attention, power, theme
 from views import badges as menu_badges
@@ -43,6 +47,7 @@ from views.memory import MemoryView
 from views.oracle import OracleView
 from views.read_tab import ReadTab
 from views.reminders import RemindersView
+from views.settings_copy import wants_copy
 from views.settings_dialog import (
     INSECURE_URL_NOTE,
     SettingsDialog,
@@ -226,12 +231,41 @@ async def run_health_checks(probe, on_change, interval: float = HEALTH_CHECK_INT
 
 
 def main(page: ft.Page):
-    """Build the window for one session; Flet calls it with the page."""
+    """Start one session; Flet calls it with the page."""
     setup_logging()
     page.title = "AI Agent Client"
     page.window.min_width, page.window.min_height = MIN_WINDOW_SIZE
 
-    settings = load_settings()
+    found = find_settings()
+    if found.copy is None:
+        build_window(page, found.settings)
+    else:
+        page.run_task(ask_and_build, page, found.settings, found.copy)
+
+
+async def ask_and_build(page: ft.Page, fresh: Settings, copy: SettingsCopy) -> None:
+    """The settings are lost: ask whose window to build, before anything is read.
+
+    ``fresh`` is what is left without the copy. Closing the window instead of an answer
+    changes nothing: the next start asks again.
+    """
+    theme.apply_theme(page, copy.settings)
+    safe_update(page)
+    if await wants_copy(page, copy):
+        settings = use_copy(copy)
+    else:
+        logger.warning("The copy of the settings was refused; starting anew.")
+        settings = fresh
+    try:
+        build_window(page, settings)
+    except Exception as ex:
+        # As Flet does when ``main`` itself raises; a task would only be logged.
+        logger.exception("The window was not built")
+        page.session.error(str(ex))
+
+
+def build_window(page: ft.Page, settings: Settings) -> None:
+    """Build the window for one session with these settings."""
     # As it was left (see ``keep_window_size``).
     page.window.width = settings.window_width
     page.window.height = settings.window_height

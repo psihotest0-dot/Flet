@@ -9,6 +9,8 @@ import re
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,9 @@ from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator
 logger = logging.getLogger(__name__)
 
 SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
+
+# The good copies of one person: ``settings.json.bak`` and the last of each earlier day.
+COPIES_KEPT = 5
 
 DEFAULT_BASE_URL = "http://localhost:8080"
 
@@ -153,14 +158,14 @@ class Settings(BaseModel):
     display_name: str = DEFAULT_DISPLAY_NAME
     # session id -> "cloud" | "home"; see CLOUD_MODES.
     cloud_modes: dict[str, str] = {}
+    # The folder of a project of code -> its files the person has taken out: they are
+    # not read, also when the folder is looked at again (views.chat_project).
+    project_skips: dict[str, list[str]] = {}
     # The look (see LOOK); a file from before one of these was a choice does not have it.
     theme: str = LOOK["theme"][0]
     color: str = LOOK["color"][0]
     background: str = LOOK["background"][0]
     lili_color: str = LOOK["lili_color"][0]
-    # The folder of a project of code -> its files the person has taken out: they are
-    # not read, also when the folder is looked at again (views.chat_project).
-    project_skips: dict[str, list[str]] = {}
     your_color: str = LOOK["your_color"][0]
     tabs_color: str = LOOK["tabs_color"][0]
     names_color: str = LOOK["names_color"][0]
@@ -193,11 +198,6 @@ class Settings(BaseModel):
             if isinstance(key, str) and key and mode in CLOUD_MODES
         }
 
-    @field_validator(*LOOK, mode="before")
-    @classmethod
-    def _validate_look(cls, value: Any, info: ValidationInfo) -> str:
-        default, choices = LOOK[info.field_name or ""]
-        return value if value in choices else default
     @field_validator("project_skips", mode="before")
     @classmethod
     def _validate_project_skips(cls, value: Any) -> dict[str, list[str]]:
@@ -209,6 +209,11 @@ class Settings(BaseModel):
             if isinstance(folder, str) and isinstance(paths, list)
         }
 
+    @field_validator(*LOOK, mode="before")
+    @classmethod
+    def _validate_look(cls, value: Any, info: ValidationInfo) -> str:
+        default, choices = LOOK[info.field_name or ""]
+        return value if value in choices else default
 
     @field_validator("window_width", "window_height", mode="before")
     @classmethod
@@ -346,9 +351,100 @@ def _backup_broken_settings() -> None:
         logger.error("Failed to backup unreadable settings file: %s", backup_error)
 
 
+@dataclass(frozen=True)
+class SettingsCopy:
+    """A good copy of the settings, and when it was made."""
+
+    settings: Settings
+    made: datetime
+
+
+@dataclass(frozen=True)
+class FoundSettings:
+    """What the file gives, and a copy when it gives no ``user_id`` but a copy does."""
+
+    settings: Settings
+    copy: SettingsCopy | None = None
+
+
 def _backup_file() -> Path:
     """``settings.json.bak``: the settings as they were last read without trouble."""
     return SETTINGS_FILE.with_name(SETTINGS_FILE.name + ".bak")
+
+
+def _dated_copies() -> list[Path]:
+    """The older copies, ``settings.json.bak.2026-12-27_211045``: the newest first."""
+    return sorted(
+        SETTINGS_FILE.parent.glob(_backup_file().name + ".*"),
+        key=lambda path: path.name,
+        reverse=True,
+    )
+
+
+def _read_copy(path: Path) -> SettingsCopy | None:
+    """The settings kept in ``path``, if they can be read and hold a ``user_id``."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        made = datetime.fromtimestamp(path.stat().st_mtime)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        logger.error("Could not read %s: %s", path.name, e)
+        return None
+    data, _ = _decode_settings_text(text)
+    if data is None:
+        return None
+    try:
+        settings = Settings(**data)
+    except TypeError, ValueError:
+        return None
+    return SettingsCopy(settings, made) if settings.user_id else None
+
+
+def _last_copy(user_id: str | None = None) -> SettingsCopy | None:
+    """The newest copy that can be used; with ``user_id``: the newest of that person."""
+    for path in (_backup_file(), *_dated_copies()):
+        copy = _read_copy(path)
+        if copy is not None and user_id in (None, copy.settings.user_id):
+            return copy
+    return None
+
+
+def _set_copy_aside(user_id: str) -> bool:
+    """Give the last copy its date, when a new one may not take its place.
+
+    A copy of an earlier day is worth keeping: what was lost since may be in it. A copy
+    with another ``user_id`` is the only key to that history. ``False``: such a one
+    could not be moved, so nothing may be written over it.
+    """
+    backup = _backup_file()
+    copy = _read_copy(backup)
+    if copy is None:
+        return True
+    same_person = copy.settings.user_id == user_id
+    if same_person and copy.made.date() >= datetime.now().date():
+        return True
+    try:
+        backup.replace(backup.with_name(f"{backup.name}.{copy.made:%Y-%m-%d_%H%M%S}"))
+    except OSError as e:
+        logger.warning("Could not give %s its date: %s", backup.name, e)
+        return same_person
+    return True
+
+
+def _drop_old_copies(user_id: str) -> None:
+    """Leave the newest ``COPIES_KEPT`` of this person; those of another one all stay."""
+    kept = 1  # settings.json.bak itself
+    for path in _dated_copies():
+        copy = _read_copy(path)
+        if copy is None or copy.settings.user_id != user_id:
+            continue
+        kept += 1
+        if kept > COPIES_KEPT:
+            try:
+                path.unlink()
+            except OSError as e:
+                logger.warning("Could not remove the old copy %s: %s", path.name, e)
 
 
 def _remember_good_copy(settings: Settings) -> None:
@@ -356,7 +452,8 @@ def _remember_good_copy(settings: Settings) -> None:
 
     The copy is taken when the file is read, not when it is saved, so a crash in
     the middle of a save cannot spoil both. Only settings with a ``user_id`` are
-    worth keeping, and the copy is rewritten only when it changed.
+    worth keeping, and the copy is rewritten only when it changed. The last one of each
+    earlier day stays under its date, ``COPIES_KEPT`` in all.
     """
     if not settings.user_id:
         return
@@ -367,32 +464,14 @@ def _remember_good_copy(settings: Settings) -> None:
             return
     except OSError, ValueError:
         pass  # missing or unreadable: write it anew
-    if not write_atomically(backup, text):
+    if not _set_copy_aside(settings.user_id) or not write_atomically(backup, text):
         logger.warning("Could not refresh %s.", backup.name)
+        return
+    _drop_old_copies(settings.user_id)
 
 
-def _settings_from_backup() -> Settings | None:
-    """The settings kept in ``settings.json.bak``, if they hold a ``user_id``."""
-    backup = _backup_file()
-    try:
-        text = backup.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError) as e:
-        logger.error("Could not read %s: %s", backup.name, e)
-        return None
-    data, _ = _decode_settings_text(text)
-    if data is None:
-        return None
-    try:
-        settings = Settings(**data)
-    except TypeError, ValueError:
-        return None
-    return settings if settings.user_id else None
-
-
-def _completed(settings: Settings, backup: Settings) -> Settings:
-    """``settings`` with what they lack taken from the last good copy.
+def _completed(settings: Settings, copy: Settings) -> Settings:
+    """``settings`` with what they lack taken from a good copy.
 
     What the file itself says wins: it is newer than the copy.
     """
@@ -401,81 +480,58 @@ def _completed(settings: Settings, backup: Settings) -> Settings:
         for name in settings.model_fields_set
         if getattr(settings, name) not in (None, "", [], {})
     }
-    return backup.model_copy(update=said)
+    return copy.model_copy(update=said)
 
 
-def _use_restored(settings: Settings) -> Settings:
-    """Make the settings from ``settings.json.bak`` the current ones."""
+def use_copy(copy: SettingsCopy) -> Settings:
+    """Make the settings of a copy the current ones."""
+    settings = copy.settings
     # Only the first 8 characters, like everywhere else in the log.
     logger.warning(
-        "settings.json gave no user_id; restored user_id=%s session_id=%s from %s",
+        "settings.json gave no user_id; restored user_id=%s session_id=%s from the "
+        "copy of %s",
         (settings.user_id or "")[:8],
         (settings.session_id or "")[:8],
-        _backup_file().name,
+        f"{copy.made:%Y-%m-%d %H:%M}",
     )
     save_settings(settings)
     return settings
 
 
 def load_settings() -> Settings:
-    """Load settings from the local JSON file.
+    """The settings, from the last good copy when the file has no ``user_id``.
+
+    ``main`` asks the person first (:func:`find_settings`).
+    """
+    found = find_settings()
+    return found.settings if found.copy is None else use_copy(found.copy)
+
+
+def find_settings() -> FoundSettings:
+    """Read the settings from the local JSON file.
 
     A hand-edited file must never cost the user their identity: ``user_id`` and
     ``session_id`` are what keep the chat, memory and file history reachable on
     the backend. The file is therefore repaired in place whenever possible and
-    only moved aside when it holds no recoverable data at all. Before starting
-    without a ``user_id`` the last good copy (``settings.json.bak``) is tried, also
-    when the file is gone or holds everything but the ``user_id``.
+    only moved aside when it holds no recoverable data at all. When it gives no
+    ``user_id`` - it is gone, empty, or holds everything but that - the last good copy
+    is found too; nothing is written before somebody has chosen (:func:`use_copy`).
     """
     if not SETTINGS_FILE.exists():
-        restored = _settings_from_backup()
-        # Neither of the two: the very first start.
-        return Settings() if restored is None else _use_restored(restored)
+        # Without a copy: the very first start.
+        return FoundSettings(Settings(), _last_copy())
 
     try:
         text = SETTINGS_FILE.read_text(encoding="utf-8-sig")
     except (OSError, ValueError) as e:
         # ValueError covers a file that is not UTF-8 decodable at all.
         logger.error("Failed to read settings file: %s", e)
-        restored = _settings_from_backup()
-        if restored is None:
-            return Settings()
-        _backup_broken_settings()
-        return _use_restored(restored)
+        return _found_without_file()
 
     data, repaired = _decode_settings_text(text)
 
     if data is None:
-        salvaged = _salvage_fields(text)
-        _backup_broken_settings()
-        restored = _settings_from_backup()
-        if not salvaged.get("user_id"):
-            # An empty or zeroed file (a power cut right after a save) or one whose
-            # user_id cannot be read: the last good copy keeps the identity.
-            if restored is not None:
-                return _use_restored(restored)
-        if not salvaged:
-            # Nothing recoverable: the app starts with a fresh user_id, and the
-            # old history can only be reached again from the backup file.
-            logger.warning(
-                "Settings file was unreadable and held no ids; starting with defaults."
-            )
-            return Settings()
-        # The ids outlived the document: keep them instead of minting new ones.
-        settings = Settings(**salvaged)
-        if restored is not None and restored.user_id == settings.user_id:
-            # The same person: the copy has the other chats, whose ids are the only
-            # keys to them, and the look.
-            settings = _completed(settings, restored)
-        # Only the first 8 characters, like everywhere else in the log: the full
-        # ids are the key to the history and stay in settings.json.
-        logger.warning(
-            "Settings file was unreadable; recovered user_id=%s session_id=%s",
-            (settings.user_id or "")[:8],
-            (settings.session_id or "")[:8],
-        )
-        save_settings(settings)
-        return settings
+        return _salvaged(text)
 
     try:
         settings = Settings(**data)
@@ -483,18 +539,14 @@ def load_settings() -> Settings:
         # The JSON itself is readable, so the file is kept for the user to fix;
         # only the offending values fall back to their defaults.
         logger.error("Failed to parse settings values, using defaults: %s", e)
-        restored = _settings_from_backup()
-        if restored is None:
-            return Settings()
-        # The file is still kept for the user, next to the restored one.
-        _backup_broken_settings()
-        return _use_restored(restored)
+        return _found_without_file()
 
     if not settings.user_id:
         # Readable, but without the key to the history (edited by hand, half copied).
-        restored = _settings_from_backup()
-        if restored is not None:
-            return _use_restored(_completed(settings, restored))
+        copy = _last_copy()
+        if copy is not None:
+            copy = SettingsCopy(_completed(settings, copy.settings), copy.made)
+            return FoundSettings(settings, copy)
 
     if repaired:
         logger.warning(
@@ -503,7 +555,52 @@ def load_settings() -> Settings:
         )
         save_settings(settings)
     _remember_good_copy(settings)
-    return settings
+    return FoundSettings(settings)
+
+
+def _found_without_file() -> FoundSettings:
+    """Nothing of the file can be used. It is moved aside only when there is a copy:
+    then something is saved in its place."""
+    copy = _last_copy()
+    if copy is not None:
+        _backup_broken_settings()
+    return FoundSettings(Settings(), copy)
+
+
+def _salvaged(text: str) -> FoundSettings:
+    """What can be had from a file that is no JSON; the file itself is moved aside."""
+    salvaged = _salvage_fields(text)
+    _backup_broken_settings()
+    if not salvaged.get("user_id"):
+        # An empty or zeroed file (a power cut right after a save) or one whose
+        # user_id cannot be read: the last good copy keeps the identity.
+        copy = _last_copy()
+        if copy is not None:
+            return FoundSettings(Settings(**salvaged), copy)
+    if not salvaged:
+        # Nothing recoverable: the app starts with a fresh user_id, and the
+        # old history can only be reached again from the backup file.
+        logger.warning(
+            "Settings file was unreadable and held no ids; starting with defaults."
+        )
+        return FoundSettings(Settings())
+    # The ids outlived the document: keep them instead of minting new ones.
+    settings = Settings(**salvaged)
+    if settings.user_id:
+        # The copy of the same person has the other chats, whose ids are the only keys
+        # to them, and the look.
+        copy = _last_copy(settings.user_id)
+        if copy is not None:
+            settings = _completed(settings, copy.settings)
+    # Only the first 8 characters, like everywhere else in the log: the full
+    # ids are the key to the history and stay in settings.json.
+    logger.warning(
+        "Settings file was unreadable; recovered user_id=%s session_id=%s",
+        (settings.user_id or "")[:8],
+        (settings.session_id or "")[:8],
+    )
+    save_settings(settings)
+    return FoundSettings(settings)
 
 
 def write_atomically(path: Path, text: str) -> bool:

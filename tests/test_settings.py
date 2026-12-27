@@ -1,9 +1,17 @@
 import json
+import os
+from datetime import datetime
 
 import pytest
 
 import state.settings
-from state.settings import Settings, load_settings, save_settings
+from state.settings import (
+    FoundSettings,
+    Settings,
+    find_settings,
+    load_settings,
+    save_settings,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -696,3 +704,153 @@ def test_a_broken_file_of_another_person_takes_nothing_of_the_copy(mock_settings
 )
 def test_the_files_taken_out_of_a_project_are_read_as_they_can(raw, kept):
     assert Settings(project_skips=raw).project_skips == kept
+
+
+# ------------------------------------------------- the question and the dated copies
+@pytest.mark.parametrize(
+    "text", [None, "", "{}", '{"color": "green"}', '{"user_id": "123e'], ids=str
+)
+def test_a_copy_is_found_and_nothing_is_written_before_the_answer(
+    mock_settings_file, text
+):
+    _remember(_known())
+    if text is None:
+        mock_settings_file.unlink()
+    else:
+        mock_settings_file.write_text(text, encoding="utf-8")
+
+    found = find_settings()
+
+    assert found.settings.user_id is None
+    assert found.copy is not None
+    assert found.copy.settings.user_id == ORIGINAL_USER_ID
+    assert found.copy.settings.chat_sessions == _known().chat_sessions
+    assert found.copy.made.date() == datetime.now().date()
+    if mock_settings_file.exists():
+        assert mock_settings_file.read_text(encoding="utf-8") == text
+    # The window was closed instead of an answer: the next start finds it again.
+    again = find_settings()
+    assert again.copy is not None
+    assert again.copy.settings == found.copy.settings
+
+
+def test_a_file_that_is_in_order_brings_no_question(mock_settings_file):
+    _remember(_known())
+
+    assert find_settings() == FoundSettings(_known())
+
+
+def test_a_broken_file_that_kept_its_user_id_brings_no_question(mock_settings_file):
+    _remember(_known())
+    mock_settings_file.write_text(
+        f'{{"user_id": "{ORIGINAL_USER_ID}", broken', encoding="utf-8"
+    )
+
+    found = find_settings()
+
+    assert found.copy is None
+    assert found.settings.chat_sessions == _known().chat_sessions
+
+
+def _backup(settings_file):
+    return settings_file.with_name("settings.json.bak")
+
+
+def _dated(settings_file) -> list[str]:
+    return sorted(path.name for path in settings_file.parent.glob("*.bak.*"))
+
+
+def _made(settings_file, day: int) -> None:
+    """Pretend that the last copy was made on this day of November 2026."""
+    moment = datetime(2026, 11, day, 21, 10, 45).timestamp()
+    os.utime(_backup(settings_file), (moment, moment))
+
+
+def _on_days(settings_file, days, **fields) -> None:
+    """One start on each day, every time with one more chat."""
+    for day in days:
+        _remember(Settings(session_id=f"s-{day}", **fields))
+        _made(settings_file, day)
+
+
+def test_the_last_copy_of_an_earlier_day_stays_under_its_date(mock_settings_file):
+    _on_days(mock_settings_file, [3], user_id=ORIGINAL_USER_ID)
+    _remember(Settings(user_id=ORIGINAL_USER_ID, session_id="s-today"))
+    # The second one of the same day takes the place of the first.
+    _remember(Settings(user_id=ORIGINAL_USER_ID, session_id="s-later"))
+
+    assert _dated(mock_settings_file) == ["settings.json.bak.2026-11-03_211045"]
+    kept = _backup(mock_settings_file).with_name("settings.json.bak.2026-11-03_211045")
+    assert json.loads(kept.read_text(encoding="utf-8"))["session_id"] == "s-3"
+    newest = json.loads(_backup(mock_settings_file).read_text(encoding="utf-8"))
+    assert newest["session_id"] == "s-later"
+
+
+def test_five_copies_are_kept_in_all(mock_settings_file):
+    _on_days(mock_settings_file, range(1, 9), user_id=ORIGINAL_USER_ID)
+
+    assert _dated(mock_settings_file) == [
+        f"settings.json.bak.2026-11-0{day}_211045" for day in (4, 5, 6, 7)
+    ]
+    assert _backup(mock_settings_file).exists()
+
+
+def test_the_copies_of_another_person_are_never_dropped(mock_settings_file):
+    _on_days(mock_settings_file, [1], user_id="u-old")
+    unreadable = mock_settings_file.with_name("settings.json.bak.2026-10-01_000000")
+    unreadable.write_text("not settings", encoding="utf-8")
+
+    _on_days(mock_settings_file, range(2, 12), user_id=ORIGINAL_USER_ID)
+
+    dated = _dated(mock_settings_file)
+    assert dated[:2] == [unreadable.name, "settings.json.bak.2026-11-01_211045"]
+    assert len(dated) == 2 + 4
+
+
+def test_the_copy_of_another_person_moves_aside_on_the_same_day(mock_settings_file):
+    _remember(_known())
+    _remember(Settings(user_id="u-new"))
+
+    (name,) = _dated(mock_settings_file)
+    kept = mock_settings_file.with_name(name)
+    assert json.loads(kept.read_text(encoding="utf-8"))["user_id"] == ORIGINAL_USER_ID
+
+
+def test_the_only_key_of_another_person_is_not_written_over(
+    mock_settings_file, monkeypatch, caplog
+):
+    _remember(_known())
+
+    def refuse(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(type(mock_settings_file), "replace", refuse)
+    _remember(Settings(user_id="u-new"))
+
+    kept = json.loads(_backup(mock_settings_file).read_text(encoding="utf-8"))
+    assert kept["user_id"] == ORIGINAL_USER_ID
+    assert "Could not refresh" in caplog.text
+
+
+def test_a_damaged_last_copy_gives_way_to_the_one_before_it(mock_settings_file):
+    _on_days(mock_settings_file, [3, 4], user_id=ORIGINAL_USER_ID)
+    _backup(mock_settings_file).write_bytes(b"\x00" * 64)
+    mock_settings_file.unlink()
+
+    found = find_settings()
+
+    assert found.copy is not None
+    assert found.copy.settings.session_id == "s-3"
+    assert found.copy.made == datetime(2026, 11, 3, 21, 10, 45)
+
+
+def test_a_broken_file_is_completed_from_the_copy_of_the_same_person(
+    mock_settings_file,
+):
+    _remember(_known())
+    _remember(Settings(user_id="u-new", color="green"))
+    mock_settings_file.write_text(
+        f'{{"user_id": "{ORIGINAL_USER_ID}", broken', encoding="utf-8"
+    )
+
+    assert load_settings().chat_sessions == _known().chat_sessions
