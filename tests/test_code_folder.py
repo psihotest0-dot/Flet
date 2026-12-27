@@ -1,0 +1,248 @@
+"""Reading a folder of code: what is taken, what is left out and what is written over."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from views import code_folder
+from views.code_folder import (
+    HIDDEN,
+    NO_CODE_TEXT,
+    NOT_READ_TEXT,
+    TOO_LARGE_TEXT,
+    ProjectNotRead,
+    folder_stamp,
+    hide_secrets,
+    read_folder,
+)
+
+APP = """\
+import os
+from views import badge
+from .api import count
+
+SECONDS = 60
+BIG = {
+    "a": 1,
+}
+
+
+class Badge:
+    @property
+    def shown(self):
+        return SECONDS
+
+    if os.name == "nt":
+
+        def refresh(self):
+            return count()
+
+
+async def main():
+    def inner():
+        pass
+"""
+
+
+def write(root: Path, files: dict[str, str | bytes]) -> Path:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    return root
+
+
+def paths(root: Path) -> list[str]:
+    return [f["path"] for f in read_folder(str(root)).files]
+
+
+@pytest.fixture
+def no_git(monkeypatch):
+    monkeypatch.setattr(code_folder.shutil, "which", lambda _name: None)
+
+
+def test_the_functions_the_values_and_the_imports_are_found(tmp_path, no_git):
+    root = write(
+        tmp_path / "Клиент",
+        {
+            "app.py": APP.replace("\n", "\r\n"),
+            "api.py": "def count(): ...\n",
+            "views/badge.py": "import app\nimport badge\n",
+        },
+    )
+    project = read_folder(str(root))
+    assert (project.name, project.folder) == ("Клиент", str(root))
+    files = {f["path"]: f for f in project.files}
+    app = files["app.py"]
+    assert app["text"] == APP, "the lines end as the backend counts them"
+    assert app["parts"] == [
+        {"name": "Badge", "first": 11, "last": 19, "class": True},
+        {"name": "Badge.shown", "first": 12, "last": 14},
+        {"name": "Badge.refresh", "first": 18, "last": 19},
+        {"name": "main", "first": 22, "last": 24},
+    ]
+    assert app["values"] == [
+        {"name": "SECONDS", "first": 5, "last": 5},
+        {"name": "BIG", "first": 6, "last": 8},
+    ]
+    assert app["uses"] == ["api.py", "views/badge.py"]
+    assert files["views/badge.py"]["uses"] == ["app.py"], "a file does not use itself"
+
+
+def test_code_in_a_folder_of_its_own_is_found_by_its_import(tmp_path, no_git):
+    root = write(
+        tmp_path,
+        {
+            "src/shop/main.py": "from shop.prices import total\nfrom ..gone import x\n",
+            "src/shop/prices.py": "",
+        },
+    )
+    files = {f["path"]: f for f in read_folder(str(root)).files}
+    assert files["src/shop/main.py"]["uses"] == ["src/shop/prices.py"]
+
+
+def test_only_the_code_of_the_program_is_read(tmp_path, no_git):
+    root = write(
+        tmp_path,
+        {
+            "app.py": "a = 1\n",
+            ".env": "API_KEY=abcd",
+            "data.json": "{}",
+            ".hidden/x.py": "",
+            "node_modules/x.py": "",
+            "my_env/pyvenv.cfg": "",
+            "my_env/x.py": "",
+            "tests/test_app.py": "",
+            "test_other.py": "",
+            "conftest.py": "",
+            "broken.py": "def (",
+            "windows.py": "# привет\n".encode("cp1251"),
+            "binary.py": b"a\0b",
+            "large.py": "#" * (code_folder.MAX_PROJECT_FILE_BYTES + 1),
+        },
+    )
+    project = read_folder(str(root))
+    assert [f["path"] for f in project.files] == ["app.py", "broken.py"]
+    assert project.files[1] == {"path": "broken.py", "text": "def ("}
+    assert project.left_out == 6
+    assert "abcd" not in repr(project)
+
+
+def test_in_a_folder_of_git_what_git_ignores_is_not_read(tmp_path):
+    root = write(
+        tmp_path,
+        {
+            ".gitignore": "private.py\nignored/\n",
+            "app.py": "",
+            "new.py": "",
+            "private.py": "",
+            "venv/lib/x.py": "",
+            "ignored/deep/x.py": "",
+        },
+    )
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    assert paths(root) == ["app.py", "new.py"]
+    # The person chose a folder git does not look at: it is read by itself.
+    assert paths(root / "ignored") == ["deep/x.py"]
+
+
+def test_a_git_that_fails_is_done_without(tmp_path, monkeypatch):
+    root = write(tmp_path, {".git/config": "", "app.py": ""})
+
+    def failing(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("git", 1)
+
+    monkeypatch.setattr(code_folder.shutil, "which", lambda _name: "git")
+    monkeypatch.setattr(code_folder.subprocess, "run", failing)
+    assert paths(root) == ["app.py"]
+
+
+@pytest.mark.parametrize(
+    ("line", "kept"),
+    [
+        ('API_KEY = "hunter2"', f'API_KEY = "{HIDDEN}"'),
+        ("bot_token: str = 'a1b2'", f"bot_token: str = '{HIDDEN}'"),
+        ('{"password": "дългапарола"}', f'{{"password": "{HIDDEN}"}}'),
+        ('login(user, password="x y")', f'login(user, password="{HIDDEN}")'),
+        ('x = 1  # парола: hunter2 "ок"', f'x = 1  # парола: {HIDDEN} "ок"'),
+        (
+            'DSN = "postgres://me:secret1@host/db"',
+            f'DSN = "postgres://{HIDDEN}@host/db"',
+        ),
+        ('go("sk-0123456789abcdef0123")', f'go("{HIDDEN}")'),
+        (f'x = "{"a1B2" * 10}"', f'x = "{HIDDEN}"'),
+    ],
+)
+def test_what_looks_like_a_secret_is_written_over(line, kept):
+    assert hide_secrets(line) == (kept, 1)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'KEY_ENV = "DEEPSEEK_API_KEY"',
+        'api_key = os.getenv("DEEPSEEK_API_KEY")',
+        'WRONG_PASSWORD = "Паролата не е вярна"',
+        'TOKEN_ERROR = "the token is not valid"',
+        'token = f"{first}{second}"',
+        'password = ""',
+        "max_tokens = 1500",
+        'SECONDS = "60"',
+        f'line = "{"=" * 40}"',
+        f'x = "{"1" * 40}"',
+        'x = "a_function_with_a_long_name_and_no_digits"',
+    ],
+)
+def test_what_is_no_secret_stays(line):
+    assert hide_secrets(line) == (line, 0)
+
+
+def test_a_private_key_goes_and_the_lines_keep_their_numbers():
+    text = 'K = """-----BEGIN RSA PRIVATE KEY-----\nabc\ndef\n-----END RSA PRIVATE KEY-----"""\nx = 1\n'
+    hidden, count = hide_secrets(text)
+    assert count == 1
+    assert "abc" not in hidden
+    assert hidden.split("\n").index("x = 1") == text.split("\n").index("x = 1")
+
+
+def test_the_digest_and_the_stamp_follow_the_code(tmp_path, no_git):
+    root = write(tmp_path, {"app.py": "a = 1\n"})
+    digest, stamp = read_folder(str(root)).digest, folder_stamp(str(root))
+    assert (read_folder(str(root)).digest, folder_stamp(str(root))) == (digest, stamp)
+    write(root, {"app.py": "a = 1234\n"})
+    assert read_folder(str(root)).digest != digest
+    assert folder_stamp(str(root)) != stamp
+
+
+def test_a_folder_that_cannot_be_asked_about_says_why(tmp_path, no_git, monkeypatch):
+    def why(root: Path) -> str:
+        with pytest.raises(ProjectNotRead) as told:
+            read_folder(str(root))
+        return str(told.value)
+
+    assert why(tmp_path / "gone") == NOT_READ_TEXT
+    assert why(tmp_path) == NO_CODE_TEXT
+    write(tmp_path, {"a.py": "a = 1", "b.py": "b = 1"})
+    monkeypatch.setattr(code_folder, "MAX_PROJECT_BYTES", 8)
+    assert why(tmp_path) == TOO_LARGE_TEXT
+    monkeypatch.setattr(code_folder, "MAX_PROJECT_FILES", 1)
+    assert why(tmp_path) == TOO_LARGE_TEXT
+    monkeypatch.setattr(code_folder, "MAX_SEEN", 1)
+    assert why(tmp_path) == TOO_LARGE_TEXT
+
+
+def test_a_file_that_goes_away_meanwhile_is_left_out(tmp_path, no_git, monkeypatch):
+    root = write(tmp_path, {"a.py": "a = 1", "b.py": "b = 1"})
+    read = code_folder._text_of
+
+    def reading(path: Path):
+        if path.name == "a.py":
+            raise FileNotFoundError(path)
+        return read(path)
+
+    monkeypatch.setattr(code_folder, "_text_of", reading)
+    project = read_folder(str(root))
+    assert ([f["path"] for f in project.files], project.left_out) == (["b.py"], 1)

@@ -40,6 +40,13 @@ DOCUMENT_EXTENSIONS = frozenset(
     {".pdf", ".docx", ".epub", ".html", ".htm", ".xlsx", ".png", ".jpg", ".jpeg"}
 )
 
+# A project of code attached to a conversation (``/chat/sessions/{id}/project``,
+# internal/codeproject): the backend answers 413 to more.
+MAX_PROJECT_FILES = 400
+MAX_PROJECT_FILE_BYTES = 512 * 1024
+MAX_PROJECT_BYTES = 4 * 1024 * 1024
+MAX_PROJECT_NAME_CHARS = 120
+
 # The backend refuses a message longer than this (estimated: four bytes a token;
 # ``maxUserMessageTokens`` in internal/agent).
 MESSAGE_TOKEN_LIMIT = 4000

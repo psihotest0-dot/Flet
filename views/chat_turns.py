@@ -407,6 +407,8 @@ class ChatTurnsMixin:
         stopped = False
         error = None
         try:
+            # The answer is about the code as it is now (views.chat_project).
+            await self._read_project_again(session_id)
             error = await self._stream_response(
                 chat_message,
                 self.api_client.stream_chat(

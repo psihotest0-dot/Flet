@@ -35,6 +35,8 @@ from api.models import (
     ArchiveResult,
     Bills,
     ChatAttachment,
+    CodeProject,
+    CodeProjectResponse,
     DiaryEntry,
     IngestedFile,
     LibraryAddResult,
@@ -86,6 +88,9 @@ STREAM_ASKS: dict[str, bool] = {
 # (EMBEDDER_TIMEOUT_SECONDS): when the graphics card is busy with an answer it takes them.
 # With httpx's 5 s the app said "error" for a memory that was then saved.
 EMBEDDING_TIMEOUT = httpx.Timeout(5.0, read=45.0)
+
+# A project of code is up to 4 MB, which the backend checks and stores before it answers.
+PROJECT_TIMEOUT = httpx.Timeout(5.0, read=30.0, write=30.0)
 
 
 def _loggable_path(path: str) -> str:
@@ -442,6 +447,39 @@ class APIClient:
         response = await self.client.delete(self._book_path(session_id))
         _raise_for_status(response)
         logger.info("The book of session %s unpinned.", session_id[:8])
+
+    @staticmethod
+    def _project_path(session_id: str) -> str:
+        return f"{SESSIONS_PATH}{quote(session_id, safe='')}/project"
+
+    async def get_session_project(self, session_id: str) -> CodeProject | None:
+        """The project of code attached to the conversation, or ``None``."""
+        response = await self._get(self._project_path(session_id))
+        return CodeProjectResponse(**response.json()).project
+
+    async def put_session_project(self, session_id: str, payload: dict) -> CodeProject:
+        """Attach a project, in the place of any other (``views.code_folder`` makes it).
+
+        413 (:class:`APIError`) for one the backend finds too large.
+        """
+        response = await self.client.put(
+            self._project_path(session_id), json=payload, timeout=PROJECT_TIMEOUT
+        )
+        _raise_for_status(response)
+        project = CodeProjectResponse(**response.json()).project
+        if project is None:
+            raise APIError(response.status_code, "the backend attached no project")
+        # Sizes only: the name and the folder are the user's own.
+        logger.info(
+            "A project of %d files given to session %s.", project.files, session_id[:8]
+        )
+        return project
+
+    async def delete_session_project(self, session_id: str) -> None:
+        """Take the project away; none attached is not an error (204)."""
+        response = await self.client.delete(self._project_path(session_id))
+        _raise_for_status(response)
+        logger.info("The project of session %s taken away.", session_id[:8])
 
     @retry(
         stop=stop_after_attempt(3),

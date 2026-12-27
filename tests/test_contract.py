@@ -57,6 +57,7 @@ from api.models import (
     AnswerMistake,
     AnswerWay,
     ChatAttachment,
+    CodeProject,
     CodeVersion,
     DiaryEntry,
     IngestedFile,
@@ -97,6 +98,7 @@ from api.stream import (
     Working,
 )
 from views.answer_way import STATES, TOOL_RESULTS
+from views.code_folder import FolderProject
 from views.files import CATEGORIES, EMBEDDING_STATES, FINAL_STATUSES
 from views.oracle import MODES, SERVED, STATUS_FAILED, VERDICTS
 from views.proposals import FILE_MODE_HINTS
@@ -106,6 +108,23 @@ BASE = "http://localhost:8080"
 USER = "123e4567-e89b-12d3-a456-426614174000"
 ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 SESSION = "5f3a9c1e-7b2d-4c8a-9e61-0d4b7a2c8f13"
+PROJECT = FolderProject(
+    name="Клиент",
+    folder="C:\\Клиент",
+    digest="d1",
+    files=[
+        {
+            "path": "app.py",
+            "text": "N = 1\n\n\ndef f():\n    return N\n",
+            "parts": [{"name": "f", "first": 4, "last": 5}],
+            "values": [{"name": "N", "first": 1, "last": 1}],
+            "uses": [],
+        },
+        {"path": "broken.py", "text": "def"},
+    ],
+    left_out=2,
+    hidden=1,
+)
 
 
 # ------------------------------------------------------- what the client sends
@@ -171,6 +190,18 @@ CASES = [
     case("get_session_book", "odd-id", lambda c, d: c.get_session_book("tg-1/ 2")),
     case("pin_session_book", "plain", lambda c, d: c.pin_session_book(SESSION, ID)),
     case("unpin_session_book", "plain", lambda c, d: c.unpin_session_book(SESSION)),
+    case("get_session_project", "plain", lambda c, d: c.get_session_project(SESSION)),
+    case("get_session_project", "odd-id", lambda c, d: c.get_session_project("tg-1/ ")),
+    case(
+        "put_session_project",
+        "plain",
+        lambda c, d: c.put_session_project(SESSION, PROJECT.payload()),
+    ),
+    case(
+        "delete_session_project",
+        "plain",
+        lambda c, d: c.delete_session_project(SESSION),
+    ),
     case("rate_answer", "up", lambda c, d: c.rate_answer(ID, 1)),
     case("mark_mistake", "plain", lambda c, d: c.mark_mistake(ID, "tone", "health")),
     case("rate_answer", "back", lambda c, d: c.rate_answer(ID, 0)),
@@ -384,6 +415,7 @@ PAIRS = [
     (TelegramSession, "TelegramSession"),
     (TelegramSessionList, "TelegramSessionList"),
     (SessionBook, "SessionBook"),
+    (CodeProject, "CodeProject"),
     (UserFile, "UserFile"),
     (Rule, "Rule"),
     (DiaryEntry, "DiaryEntry"),

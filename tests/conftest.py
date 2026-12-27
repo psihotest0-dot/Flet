@@ -116,4 +116,5 @@ def mock_api_client():
     client.list_oracle_decisions = AsyncMock(return_value=OracleDecisionPage())
     client.get_task_plan = AsyncMock(return_value=None)
     client.get_session_book = AsyncMock(return_value=None)
+    client.get_session_project = AsyncMock(return_value=None)
     return client

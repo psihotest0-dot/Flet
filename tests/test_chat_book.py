@@ -321,4 +321,4 @@ async def test_the_pin_is_read_again_after_a_turn_and_forgotten_in_another_chat(
     view._render_book()
     view._activate_session(CHAT_2)
     assert chip_text(view) is None
-    assert mock_page.run_task.call_args_list[-2].args[0] == view.load_book
+    assert view.load_book in [c.args[0] for c in mock_page.run_task.call_args_list[-3:]]

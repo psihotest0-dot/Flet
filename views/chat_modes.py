@@ -16,6 +16,7 @@ import flet as ft
 
 from views import theme
 from views.chat_book import PIN_BOOK_LABEL
+from views.chat_project import PROJECT_LABEL
 from views.ui_utils import safe_update
 
 # (mode of the request, label, icon, the hint of the input while it is chosen)
@@ -66,7 +67,7 @@ class ChatModesMixin:
     """The menu of the modes of ``ChatView`` and the chip of the chosen one."""
 
     def _build_mode_menu(self) -> ft.PopupMenuButton:
-        """The menu: the paperclip first, then the modes, last the book of the conversation."""
+        """The menu: the paperclip first, then the modes, last what stays with the conversation."""
         items = [
             ft.PopupMenuItem(
                 content="Прикачи файл",
@@ -87,7 +88,15 @@ class ChatModesMixin:
                     on_click=lambda e, key=key: self.choose_mode(key),
                 )
             )
-        # Not a mode of one message: the book stays pinned until unpinned (views.chat_book).
+        # Not modes of one message: the project and the book stay until taken away
+        # (views.chat_project, views.chat_book).
+        items.append(
+            ft.PopupMenuItem(
+                content=PROJECT_LABEL,
+                icon=ft.Icons.CODE,
+                on_click=self.on_project_click,
+            )
+        )
         items.append(
             ft.PopupMenuItem(
                 content=PIN_BOOK_LABEL,

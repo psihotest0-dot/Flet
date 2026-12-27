@@ -504,6 +504,7 @@ def test_an_empty_screen_reads_its_history_when_the_backend_is_back(view, mock_p
         "_watch_task",
         "load_attachments",
         "load_book",
+        "load_project",
         "load_history",
     ]
 

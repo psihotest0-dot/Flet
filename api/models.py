@@ -241,6 +241,31 @@ class SessionBookResponse(BaseModel):
     book: SessionBook | None = None
 
 
+class CodeProject(BaseModel):
+    """The project of code attached to a conversation (``/chat/sessions/{id}/project``).
+
+    ``folder`` is where it was read from and ``digest`` what it was then: with them the
+    app sees by itself whether it has to be read again.
+    """
+
+    name: str
+    folder: str = ""
+    digest: str = ""
+    files: int = 0
+    lines: int = 0
+    bytes: int = 0
+    left_out: int = 0
+    # The person said yes to sending parts of it to the paid model.
+    allowed: bool = False
+    read_at: datetime | None = None
+
+
+class CodeProjectResponse(BaseModel):
+    """The answer of ``GET`` and ``PUT /chat/sessions/{id}/project``: ``None`` for none."""
+
+    project: CodeProject | None = None
+
+
 class ArchiveResult(BaseModel):
     """The answer of ``POST /chat/sessions/{id}/archive`` (P107).
 

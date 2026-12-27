@@ -25,6 +25,8 @@
 | [views/chat_modes.py](views/chat_modes.py) | Бутоните-режими: менюто на мястото на кламера (кламерът е първият ред в него) и чипът на избрания режим за следващото съобщение (част от `ChatView`) |
 | [views/chat_bills.py](views/chat_bills.py) | Сметка за прочитане: „Сметка“ в менюто → PDF или снимка → `POST /v1/bills` → историята се зарежда наново с прочетеното и въпроса „да я запиша ли?“ (част от `ChatView`) |
 | [views/chat_book.py](views/chat_book.py) | Книгата, закачена към разговора: „Закачи книга“ в менюто → списък с търсачка → `PUT /chat/sessions/{id}/book`; чипът „📌 <книга>“ над полето и кръстчето му (откачане); пинът се чете наново след ход и след съобщение от Telegram (част от `ChatView`) |
+| [views/chat_project.py](views/chat_project.py) | Проектът с код към разговора: „Проект с код“ в менюто → папка → `PUT /chat/sessions/{id}/project`; чипът „🗂 <име>“ с кръстче; прочита папката наново преди съобщение, ако кодът се е сменил (част от `ChatView`) |
+| [views/code_folder.py](views/code_folder.py) | Четенето на папка с код (чисти функции): кои файлове са на програмата, кои стойности приличат на ключове и се закриват, къде са функциите |
 | [views/chat_task.py](views/chat_task.py) | Лентата на задачата, по която сървърът върви в отворения разговор: докъде е стигнал, после изчезва и докладът се дорисува (част от `ChatView`) |
 | [views/chat_reading.py](views/chat_reading.py) | Редът над полето, докато бекендът чете документ или сметка: кой файл, от колко секунди и „Откажи“ (част от `ChatView`) |
 | [views/chat_paired.py](views/chat_paired.py) | Разговорите, общи с Telegram: добавя ги към чатовете, чете дълъг разговор назад („Зареди по-стари съобщения“); дорисува новото в отворения чат, какъвто и да е той (част от `ChatView`) |
@@ -159,6 +161,7 @@
 | `Message` | Съобщение от чата (с `sources` на асистентските отговори). |
 | `TelegramSession` / `TelegramSessionList` | Telegram разговор, който приложението може да отвори (`session_id` = `tg-<chat id>`, `name`), и отговорът на `GET /telegram/sessions` (възможно празен списък). |
 | `SessionBook` / `SessionBookResponse` | Книгата, закачена към разговор (`file_id`, `file_name`, `pinned_at`), и отговорът на `GET`/`PUT /chat/sessions/{id}/book` (`book` е `None`, когато няма). |
+| `CodeProject` / `CodeProjectResponse` | Проектът с код, закачен към разговор (`name`, `folder`, `digest`, `files`, `lines`, `bytes`, `left_out`, `allowed` — казал ли е човекът „да“, `read_at`), и отговорът на `GET`/`PUT /chat/sessions/{id}/project` (`project` е `None`, когато няма). |
 | `ArchiveResult` | Отговорът на `POST /chat/sessions/{id}/archive` (П107): `archived` (`False` — разговорът нямаше съобщения), `archive_id`, `messages`. |
 | `ArchivedConversation` / `ArchiveList` | Един архивиран разговор (`archive_id`, `name`, `original_session_id`, `archived_at`, `last_message_at`, `messages`, `first_message` — началото на първото съобщение на човека) и отговорът на `GET /chat/archive` (най-новите първи, възможно празен). |
 | `ChatAttachment` | Файл, прикачен към един разговор: име, размер, редове, ~токени, версия; `created`/`replaced`/`unchanged` само в отговора на качване. |
@@ -219,6 +222,10 @@
 | `get_session_book(session_id)` | `GET /chat/sessions/{id}/book` | Закачената към разговора книга (`SessionBook`) или `None`. Минава през `_get`. Думите в чата („закачи книгата …“, `/pin` в Telegram) сменят същия пин, затова изгледът го чете наново след ход. |
 | `pin_session_book(session_id, file_id)` | `PUT /chat/sessions/{id}/book` | Закача обработен файл от библиотеката на мястото на предишния; `404` (`APIError`) — файлът вече го няма или не е обработен. В лога — само id-та (името на книгата е име на файл на потребителя). |
 | `unpin_session_book(session_id)` | `DELETE /chat/sessions/{id}/book` | Откача книгата; ако няма закачена — пак `204`. |
+| `_project_path(session_id)` | — | `/chat/sessions/<id>/project`, с id-то, кодирано за пътя. |
+| `get_session_project(session_id)` | `GET /chat/sessions/{id}/project` | Проектът с код на разговора (`CodeProject`, без файловете) или `None`. |
+| `put_session_project(session_id, payload)` | `PUT /chat/sessions/{id}/project` | Закача проекта, който `views.code_folder` е прочел (`FolderProject.payload()`), на мястото на предишния; чака до 30 s (`PROJECT_TIMEOUT`). `413` — твърде голям. |
+| `delete_session_project(session_id)` | `DELETE /chat/sessions/{id}/project` | Маха проекта; ако няма — пак `204`. |
 | `create_memory(content, status, source_message_id, importance, metadata)` | `POST /memories` | Нов спомен; без зададена важност праща 5. Записите, които минават през ембедъра (този, `update_memory`, `approve_proposal`), чакат отговор до 45 s (`EMBEDDING_TIMEOUT`): бекендът му дава до 30 s. |
 | `list_memories(status)` | `GET /memories` | Спомените, по избор по статус. |
 | `update_memory(memory_id, content, status, importance, metadata)` | `PUT /memories/{id}` | Променя спомен. |
@@ -786,7 +793,7 @@
 
 | Метод | Какво прави |
 |---|---|
-| `_build_mode_menu()` | Менюто (икона ⊕) до полето за писане: „Прикачи файл“ първо, „Сметка (PDF или снимка)“ второ (`on_bill_click`, `views/chat_bills.py`), после режимите (и „Напомняне“), последно „Закачи книга“ (`on_pin_book_click`, `views/chat_book.py` — не е режим на едно съобщение, книгата стои до откачане). |
+| `_build_mode_menu()` | Менюто (икона ⊕) до полето за писане: „Прикачи файл“ първо, „Сметка (PDF или снимка)“ второ (`on_bill_click`, `views/chat_bills.py`), после режимите (и „Напомняне“), накрая „Проект с код“ (`on_project_click`, `views/chat_project.py`) и „Закачи книга“ (`on_pin_book_click`, `views/chat_book.py` — не е режим на едно съобщение, книгата стои до откачане). |
 | `_build_mode_chip()` | Чипът над полето „Следващото съобщение: …“ с кръстче; скрит без режим. |
 | `choose_mode(mode)` / `clear_mode()` | Избира режим (чипът и подсказката на полето се сменят) / маха го. Изпращането, кръстчето и друг разговор (`_reset_conversation`) го махат. |
 | `_mode_options()` | `{"mode": …}` за заявката, когато има режим, иначе `{}`. |
@@ -809,6 +816,38 @@
 | `on_pin_book_click(e)` | Редът „Закачи книга“ в менюто: пуска `open_book_picker`. |
 | `open_book_picker()` | Чете библиотеката (`list_files`) и показва диалог: обяснение, поле „Търси по име“, брой и списък (до `BOOK_LIST_LIMIT`); закачената книга е с иконата на габърче. Празна библиотека или грешка — снекбар. |
 | `_pin_book(dialog, session_id, book)` | Щракване в списъка: `pin_session_book` за разговора, за който е отворен списъкът; затваря диалога, рисува чипа (ако разговорът още е отворен) и казва „Закачих …“. `404` — „книгата вече я няма или не е обработена“, друга грешка — `describe_error`; диалогът остава отворен. |
+
+## views/chat_project.py
+
+### ChatProjectMixin — проектът с код към разговора (2026-12-27)
+
+Част от `ChatView`: ползва `session_id`, `api_client`, `page_ref`, `file_picker`, `project_row` и `code_project`. „Проект с код“ в менюто ⊕ отваря избор на папка; приложението чете файловете на Python в нея и ги дава на бекенда, а човекът пита в разговора. Преди кодът да тръгне към DeepSeek, Лили пита в самия разговор, веднъж за папка. `PROJECT_LABEL` — името на реда в менюто (бекендът го казва в отговорите си), `PROJECT_CHIP_TOOLTIP`.
+
+| Метод | Какво прави |
+|---|---|
+| `files_text(count)` | „1 файл“, „60 файла“. |
+| `_build_project_row()` | Редът на чипа (скрит без проект), `code_project = None`, състоянията на папките (`_project_stamps`) и за кои човекът вече е предупреден (`_project_warned`). |
+| `load_project()` / `_refresh_project()` | Чете проекта на отворения разговор и го рисува / същото на заден план, при отваряне на разговор. Грешка — само в лога. |
+| `_forget_project()` / `_render_project()` | Друг разговор: чипът изчезва / рисува „🗂 <име> · 60 файла“ с кръстче или скрива реда. |
+| `on_project_remove(e)` | Кръстчето: `delete_session_project`, после чипът изчезва; при грешка — снекбар и нищо не се сменя. |
+| `on_project_click(e)` | Редът в менюто: изборът на папка, после `attach_project` за разговора, за който е избрана. |
+| `attach_project(session_id, folder)` | Чете папката и я дава на бекенда; снекбарът казва колко файла, колко са останали настрана и колко стойности са закрити, или защо не е станало. |
+| `_give_project(session_id, folder)` | Самото четене (в нишка) и `put_session_project`. |
+| `_read_project_again(session_id)` | Преди всяко съобщение (`_send_turn`): ако нещо в папката се е сменило, я чете и я дава наново. Непрочетена папка не спира съобщението; човекът чува веднъж, че отговорът е по по-ранния код. |
+| `_project_error_text(error)` | Защо проектът не е прочетен или приет, с думи за екрана. |
+
+## views/code_folder.py
+
+Четенето на папка с код, без Flet. Оттук минава всичко, което по-късно може да отиде при платения модел, затова тук се оставят настрана тайните: само `*.py` (никога `.env` и данни), в папка на git — само каквото git пази или би добавил, без чужди пакети, без тестове. Стойност, която прилича на ключ или парола, се заменя с `***`, а редовете пазят номерата си. `SKIPPED_FOLDERS`, `TEST_FOLDERS`, `MAX_SEEN`, `READER_VERSION` (сменя се, когато четенето се промени — тогава всеки проект се праща наново).
+
+| Функция | Какво прави |
+|---|---|
+| `ProjectNotRead` / `FolderProject` | Папката не става, с причината за екрана / прочетеният проект; `payload()` е тялото на `PUT`. |
+| `hide_secrets(text)` | Текстът със закрити стойности и техният брой: по име (`api_key = "…"`, `"password": "…"`, `# парола: …`), по вид (ключове на познати услуги, `user:парола@`, частен ключ) и дълга поредица от букви и цифри. Името на променлива от средата остава. |
+| `_is_sentence(value, name)` | `WRONG_PASSWORD = "Паролата не е вярна"` е текст за екрана, не парола. |
+| `code_files(root)` | Файловете на програмата със състоянието им на диска и колко са оставени настрана; `_git_files(root)` пита git, `_walked_files(root)` обхожда папката, когато git го няма; `_is_test(path)`, `_skipped_folder(folder)`. |
+| `folder_stamp(folder)` | Сменило ли се е нещо в папката, без да чете файловете. |
+| `read_folder(folder)` | Целият прочит: `_folder(folder)`, `_text_of(path)` (кодировката по правилата на Python), `_parts_of(tree)` (класове, методи и функции с първия и последния ред), `_values_of(tree)` (имена със стойност извън функциите), `_uses_of(tree, name, files)` (кои файлове на проекта ползва), `_digest_of(parts)`. Файл, който не се разбира, отива без функциите си. |
 
 ## views/chat_reading.py
 

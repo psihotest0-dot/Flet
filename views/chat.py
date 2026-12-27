@@ -56,6 +56,7 @@ from views.chat_paired import (
     ChatPairedMixin,
     last_answer,
 )
+from views.chat_project import ChatProjectMixin
 from views.chat_reading import ChatReadingMixin
 from views.chat_scroll import SCROLL_EVENT_INTERVAL, ChatScrollMixin
 from views.chat_task import ChatTaskMixin
@@ -145,6 +146,7 @@ class ChatView(
     ChatTaskMixin,
     ChatExportMixin,
     ChatPairedMixin,
+    ChatProjectMixin,
     ChatReadingMixin,
     ChatScrollMixin,
     ChatTurnsMixin,
@@ -418,6 +420,8 @@ class ChatView(
         self.mode_chip = self._build_mode_chip()
         # The book the conversation is pinned to, with a cross to unpin it (views.chat_book).
         self.book_row = self._build_book_row()
+        # The project of code attached to it, with a cross (views.chat_project).
+        self.project_row = self._build_project_row()
         # The task the server walks in the open conversation (views.chat_task).
         self._task_watch: asyncio.Future | None = None
         self.task_bar = self._build_task_bar()
@@ -473,6 +477,7 @@ class ChatView(
                 self.emoji_picker,
                 self.attachments_row,
                 self.book_row,
+                self.project_row,
                 self.task_bar,
                 self.reading_bar,
                 self.mode_chip,
@@ -509,6 +514,8 @@ class ChatView(
             self._stop_task_watch()
         if getattr(self, "book_row", None) is not None:
             self._forget_book()
+        if getattr(self, "project_row", None) is not None:
+            self._forget_project()
         if getattr(self, "reading_bar", None) is not None:
             self._show_readings()
         self._render_attachments()
@@ -667,6 +674,7 @@ class ChatView(
         self._start_task_watch()
         self._attachments_task = self.page_ref.run_task(self.load_attachments)
         self._refresh_book()
+        self._refresh_project()
         if history:
             self._load_task = self.page_ref.run_task(self.load_history)
 
@@ -749,12 +757,13 @@ class ChatView(
         self._activate_session(session_id)
 
     def _is_unused(self) -> bool:
-        """Whether nothing was ever put into the open chat: no message, file or book."""
+        """Whether nothing was ever put into the open chat: no message, file, book or project."""
         return (
             self._tail_id == EMPTY_TAIL
             and not self._messages_on_screen()
             and not self.attachments
             and self.pinned_book is None
+            and self.code_project is None
             and not is_paired_session(self.session_id)
         )
 
