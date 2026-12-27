@@ -678,6 +678,8 @@ class IngestedFile(BaseModel):
     chunk_count: int | None = None
     has_embeddings: bool | None = None
     embedding_status: str | None = None
+    # What of the file could not be read ("страници 12, 45-47"); empty when all of it was.
+    unread_parts: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

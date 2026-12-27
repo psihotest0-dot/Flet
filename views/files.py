@@ -130,8 +130,13 @@ def embedding_state(file: IngestedFile) -> tuple[str, str, str]:
     label, color = EMBEDDING_STATES.get(status, (status or "Неизвестно", theme.MUTED))
     tooltip = EMBEDDING_TOOLTIPS.get(status, UNKNOWN_EMBEDDING_TOOLTIP)
 
-    if status == "completed" and file.chunk_count:
-        return f"{label} · {chunk_label(file.chunk_count)}", color, tooltip
+    if status == "completed":
+        if file.chunk_count:
+            label = f"{label} · {chunk_label(file.chunk_count)}"
+        if file.unread_parts:
+            # Ready, but a search does not find these: not the green of a whole book.
+            label, color = f"{label} · с непрочетени", theme.ATTENTION
+            tooltip = f"Не се прочетоха: {file.unread_parts}. Останалото се намира при търсене."
     return label, color, tooltip
 
 

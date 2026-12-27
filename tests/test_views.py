@@ -1989,6 +1989,23 @@ def test_embedding_state_explains_an_empty_file():
     assert "няма да бъде намерен" in tooltip
 
 
+def test_embedding_state_names_the_unread_parts():
+    file = IngestedFile(
+        status="completed",
+        chunk_count=2,
+        has_embeddings=True,
+        embedding_status="completed",
+        unread_parts="страници 12, 45-47",
+    )
+    label, color, tooltip = embedding_state(file)
+    assert (label, color) == ("Готово · 2 части · с непрочетени", theme.ATTENTION)
+    assert "страници 12, 45-47" in tooltip
+
+    # While it is read again the parts the last reading left out may not hold.
+    again = file.model_copy(update={"embedding_status": "processing"})
+    assert "непрочетени" not in embedding_state(again)[0]
+
+
 # ---------------------------------------------------------------- memory view
 @pytest.mark.asyncio
 async def test_a_failed_load_that_a_newer_one_replaced_says_nothing(
