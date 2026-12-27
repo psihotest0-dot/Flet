@@ -671,11 +671,13 @@ class OracleDecisionPage(BaseModel):
     @field_validator("decisions", mode="before")
     @classmethod
     def _no_decisions_is_an_empty_list(cls, value):
+        """The backend may send ``null`` for a page with nothing in it."""
         return [] if value is None else value
 
     @field_validator("next_before_id", mode="before")
     @classmethod
     def _no_next_page_is_zero(cls, value):
+        """``null`` says the same as 0: this was the last page."""
         return 0 if value is None else value
 
 

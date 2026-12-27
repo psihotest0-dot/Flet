@@ -510,9 +510,11 @@ class OracleView(PollingTab, ft.Container):
 
     # -------------------------------------------------------------- lifecycle
     def _load_job(self):
+        """For ``PollingTab``: the table and the progress block."""
         return self.refresh
 
     def _poll_job(self):
+        """For ``PollingTab``: the new decisions, while the tab is seen."""
         return self.poll
 
     # ----------------------------------------------------------------- events
@@ -769,6 +771,7 @@ class OracleView(PollingTab, ft.Container):
     # ----------------------------------------------------------------- screen
     @staticmethod
     def _progress_row(label: str) -> tuple[ft.ProgressBar, ft.Text, ft.Row]:
+        """One line of the progress block: what is counted, a bar and a number."""
         bar = ft.ProgressBar(value=0, width=PROGRESS_BAR_WIDTH, color=theme.ACCENT)
         value = ft.Text("", size=12)
         row = ft.Row(
@@ -824,6 +827,7 @@ class OracleView(PollingTab, ft.Container):
         )
 
     def _show_first_page(self, page: OracleDecisionPage) -> None:
+        """Start the list over with ``page``, the newest one."""
         self.decisions = list(page.decisions)
         self._next_before_id = page.next_before_id
         # A "Покажи по-стари" still on its way must not leave the button off for the new
@@ -850,14 +854,17 @@ class OracleView(PollingTab, ft.Container):
         self._touch(self.more_btn, self.empty_text, self.data_table)
 
     def _touch(self, *dirty: ft.Control) -> None:
+        """Say when the tab was read last, and send that with ``dirty``."""
         self.updated_text.value = f"Обновено в {datetime.now():%H:%M:%S}"
         safe_update(self, self.updated_text, *dirty)
 
     def _set_loading(self, loading: bool) -> None:
+        """The wheel while the table is being read."""
         self.progress.visible = loading
         safe_update(self, self.progress)
 
     def _set_error(self, message: str | None) -> None:
+        """The red line over the table; ``None`` hides it."""
         self.error_text.value = message or ""
         self.error_text.visible = bool(message)
         safe_update(self, self.error_text)
@@ -867,6 +874,7 @@ class OracleView(PollingTab, ft.Container):
         self.data_table.rows = [self._row(decision) for decision in self.decisions]
 
     def _row(self, decision: OracleDecision) -> ft.DataRow:
+        """One decision; the reason is plain text, for a model that read news wrote it."""
         label, color, meaning = verdict_cell(decision)
         details = decision_details(decision)
         verdict = ft.Text(

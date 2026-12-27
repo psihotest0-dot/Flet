@@ -130,9 +130,11 @@ class SystemStatusView(ReadTab):
         await asyncio.gather(super().load(), self.grafana.refresh())
 
     async def fetch(self) -> SystemStatus:
+        """The checks of the backend, as it runs them now."""
         return await self.api_client.system_status()
 
     def render(self, data: SystemStatus) -> tuple[str, list[ft.Control]]:
+        """A card for each check, then since when the server runs and which code."""
         controls: list[ft.Control] = [check_card(c) for c in data.checks]
         if line := started_line(data):
             controls.append(ft.Text(line, size=12, color=theme.MUTED))

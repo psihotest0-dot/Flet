@@ -189,8 +189,8 @@ The data the backend sends and takes, as pydantic models (`docs/openapi.yaml`).
 - **`SystemStatus`** — `GET /system/status`: when the server started and its checks, in order.
 - **`OracleDecision`** — One line of the Oracle journal: what the trading bot asked and what came back.
 - **`OracleDecisionPage`** — A page of the journal, newest first.
-  - `_no_decisions_is_an_empty_list(value)`
-  - `_no_next_page_is_zero(value)`
+  - `_no_decisions_is_an_empty_list(value)` — The backend may send `null` for a page with nothing in it.
+  - `_no_next_page_is_zero(value)` — `null` says the same as 0: this was the last page.
 - **`IngestedFile`** — A file uploaded to the library: only what `IngestedFile` of the contract has.
 - **`ChatAttachment`** — A text file attached to one conversation (code, a log, a long paste).
 - **`UploadResult`** — The outcome of an upload: the stored file, and whether it was already there.
@@ -974,8 +974,8 @@ The "Бот" tab: the journal of what the trading bot asked the Oracle.
 - `count_progress(decisions)` — Count the journal the way the bot's judge does (`judge-oracle`).
 - `active_note_text(progress)` — The line under the counters about the active-mode questions, which they do not count.
 - **`OracleView`** — The journal of the Oracle: a filterable table, newest decision first.
-  - `_load_job()`
-  - `_poll_job()`
+  - `_load_job()` — For `PollingTab`: the table and the progress block.
+  - `_poll_job()` — For `PollingTab`: the new decisions, while the tab is seen.
   - `async on_refresh_click(e)` — The button "Обнови".
   - `async on_filter_submit(e)` — Enter in the field, or the search button: show only that symbol.
   - `async on_symbol_change(e)` — Emptying the field is "every symbol": there is no need to press search for it.
@@ -988,15 +988,15 @@ The "Бот" tab: the journal of what the trading bot asked the Oracle.
   - `async refresh_newest()` — Put the decisions that arrived since the last look on top of the list.
   - `async refresh_progress(rebuild)` — Bring the evaluation counters up to date.
   - `async _read_journal_since(newest_known_id, page_size)` — The journal rows after `newest_known_id` and not before `EVALUATION_START`.
-  - `_progress_row(label)`
+  - `_progress_row(label)` — One line of the progress block: what is counted, a bar and a number.
   - `_show_progress(progress)` — Draw the counters. Only counts - never how a vetoed trade ended.
-  - `_show_first_page(page)`
+  - `_show_first_page(page)` — Start the list over with `page`, the newest one.
   - `_show_loaded()` — Draw `self.decisions` and everything around the table.
-  - `_touch(*dirty)`
-  - `_set_loading(loading)`
-  - `_set_error(message)`
+  - `_touch(*dirty)` — Say when the tab was read last, and send that with `dirty`.
+  - `_set_loading(loading)` — The wheel while the table is being read.
+  - `_set_error(message)` — The red line over the table; `None` hides it.
   - `update_table()` — Draw a row for each decision; no update is sent.
-  - `_row(decision)`
+  - `_row(decision)` — One decision; the reason is plain text, for a model that read news wrote it.
 
 ## [views/power.py](../views/power.py)
 
@@ -1170,8 +1170,8 @@ The tab "Състояние": what of the system works (the backend's P102, `GET
 - `check_card(check)` — The card of a check: its icon, its name and what it found.
 - **`SystemStatusView`** — The tab with the state of the system, and the button of Grafana.
   - `async load(*_args)` — The checks of the backend and, on its own, whether Grafana runs.
-  - `async fetch()`
-  - `render(data)`
+  - `async fetch()` — The checks of the backend, as it runs them now.
+  - `render(data)` — A card for each check, then since when the server runs and which code.
 
 ## [views/theme.py](../views/theme.py)
 

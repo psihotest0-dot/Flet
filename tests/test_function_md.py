@@ -16,21 +16,6 @@ from tools import functions
 
 HANDBOOK = functions.ROOT / "function.md"
 MODULES = [path.relative_to(functions.ROOT).as_posix() for path in functions.sources()]
-# Still without a docstring on 2026-12-27; nothing is added here, only taken out.
-NOT_YET = {
-    "OracleDecisionPage._no_decisions_is_an_empty_list",
-    "OracleDecisionPage._no_next_page_is_zero",
-    "OracleView._load_job",
-    "OracleView._poll_job",
-    "OracleView._progress_row",
-    "OracleView._row",
-    "OracleView._set_error",
-    "OracleView._set_loading",
-    "OracleView._show_first_page",
-    "OracleView._touch",
-    "SystemStatusView.fetch",
-    "SystemStatusView.render",
-}
 
 
 def _function(source: str) -> functions.Function:
@@ -53,7 +38,7 @@ def test_the_list_is_what_the_code_says():
 
 @pytest.mark.parametrize("path", functions.sources(), ids=MODULES)
 def test_something_is_said_of_every_name(path):
-    missing = [name for name in functions.undescribed(path) if name not in NOT_YET]
+    missing = functions.undescribed(path)
 
     assert not missing, f"write a docstring for {', '.join(missing)} ({path.name})"
 
