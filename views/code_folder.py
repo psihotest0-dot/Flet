@@ -61,6 +61,10 @@ MAX_VALUE_LINES = 40
 # Goes into the digest: a new way of reading sends every project again.
 READER_VERSION = "1"
 
+# How "git ls-files -s" writes a file it keeps, and the mode of a repository inside.
+_KEPT_BY_GIT = re.compile(r"(\d{6}) [0-9a-f]{40,64} \d\t")
+_REPOSITORY = "160000"
+
 HIDDEN = "***"
 
 NO_CODE_TEXT = "в папката няма файлове на Python"
@@ -211,27 +215,47 @@ def _skipped_folder(folder: Path) -> bool:
 
 
 def _git_files(root: Path) -> list[str] | None:
-    """The files of Python git keeps or would add, ``None`` when git cannot say."""
+    """The files of Python git keeps or would add, ``None`` when git cannot say.
+
+    A repository inside this one is only a name to git, so it is asked for itself: a
+    program in a folder of its own must not go missing without a word.
+    """
     git = shutil.which("git")
     if git is None or not any((p / ".git").exists() for p in (root, *root.parents)):
         return None
     try:
         # No hook of the folder is run for the question (fsmonitor), and no window opens.
         done = subprocess.run(
-            [git, "-c", "core.fsmonitor=false", "ls-files", "-z", "-co"]
-            + ["--exclude-standard", "--", "*.py"],
+            [git, "-c", "core.fsmonitor=false", "ls-files", "-z", "-s", "-o"]
+            + ["--exclude-standard"],
             cwd=root,
             capture_output=True,
             timeout=GIT_TIMEOUT,
             check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        names = done.stdout.decode("utf-8").split("\0")
+        listed = done.stdout.decode("utf-8").split("\0")
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as ex:
         logger.warning("git did not list a project: %s", error_for_log(ex))
         return None
+    names: set[str] = set()
+    for line in listed:
+        kept = _KEPT_BY_GIT.match(line)
+        name = line[kept.end() :] if kept else line
+        inner = name.rstrip("/")
+        if inner in ("", "."):
+            continue
+        if (kept and kept[1] == _REPOSITORY) or name.endswith("/"):
+            there = root / inner
+            # Without a .git of its own git would answer for the outer one again.
+            found = _git_files(there) if (there / ".git").exists() else None
+            if found is None:
+                found = list(_walked_files(there))
+            names.update(f"{inner}/{f}" for f in found)
+        elif name.lower().endswith(".py"):
+            names.add(name)
     # Nothing: the folder itself is one git does not look at. The person chose it.
-    return sorted({name for name in names if name}) or None
+    return sorted(names) or None
 
 
 def _walked_files(root: Path) -> Iterator[str]:

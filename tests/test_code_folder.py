@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -147,6 +150,51 @@ def test_in_a_folder_of_git_what_git_ignores_is_not_read(tmp_path):
     assert paths(root) == ["app.py", "new.py"]
     # The person chose a folder git does not look at: it is read by itself.
     assert paths(root / "ignored") == ["deep/x.py"]
+
+
+def test_a_repository_inside_another_is_read_too(tmp_path):
+    root = write(
+        tmp_path,
+        {
+            ".gitignore": "ignored/\n",
+            "main.py": "",
+            "new/bot/a.py": "",
+            "new/bot/.gitignore": "private.py\n",
+            "new/bot/private.py": "",
+            "new/bot/deeper/b.py": "",
+            "added/c.py": "",
+            "ignored/d.py": "",
+        },
+    )
+
+    def git(folder: Path, *args: str) -> None:
+        name = ["-c", "user.name=t", "-c", "user.email=t@example.org"]
+        subprocess.run(
+            ["git", "-C", str(folder), *name, *args], check=True, capture_output=True
+        )
+
+    for inner in ("new/bot/deeper", "new/bot", "added", "ignored", "."):
+        git(root / inner, "init", "-q")
+    git(root / "added", "add", ".")
+    git(root / "added", "commit", "-q", "-m", "x")
+    # "git add" of a folder with its own .git keeps only its name.
+    git(root, "add", "added", "main.py")
+    assert paths(root) == [
+        "added/c.py",
+        "main.py",
+        "new/bot/a.py",
+        "new/bot/deeper/b.py",
+    ]
+    # One whose .git is gone is a folder like any other, also when it is the chosen one.
+    shutil.rmtree(root / "added" / ".git", onexc=_writable)
+    assert "added/c.py" in paths(root)
+    assert paths(root / "added") == ["c.py"]
+
+
+def _writable(remove, path, _error) -> None:
+    """git writes its objects read-only, and Windows does not delete such a file."""
+    os.chmod(path, stat.S_IWRITE)
+    remove(path)
 
 
 def test_a_git_that_fails_is_done_without(tmp_path, monkeypatch):
