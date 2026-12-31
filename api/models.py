@@ -708,7 +708,8 @@ class ChatAttachment(BaseModel):
     """A text file attached to one conversation (code, a log, a long paste).
 
     It is not the library: the model sees it only in this conversation. ``created``,
-    ``replaced`` and ``unchanged`` are set only in the answer to an upload.
+    ``replaced`` and ``unchanged`` are set only in the answer to an upload, and
+    ``unread_parts`` only when a part of the document could not be read ("страници 2, 5-7").
     """
 
     id: str
@@ -722,6 +723,7 @@ class ChatAttachment(BaseModel):
     created: bool | None = None
     replaced: bool | None = None
     unchanged: bool | None = None
+    unread_parts: str | None = None
 
 
 @dataclass(frozen=True)

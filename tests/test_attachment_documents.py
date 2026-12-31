@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import flet as ft
@@ -137,7 +136,7 @@ async def test_the_paperclip_sends_documents_for_their_text_and_text_as_before(
     async def upload(*_args):
         (line,) = view.reading_rows.controls
         shown.append((view.reading_bar.visible, line.controls[0].value))
-        return SimpleNamespace(id="d1")
+        return attachment("доклад.pdf")
 
     mock_api_client.upload_attachment_document = AsyncMock(side_effect=upload)
     with patch("views.chat_attachments.show_snackbar") as snackbar:
@@ -166,6 +165,7 @@ async def test_the_files_go_to_the_chat_they_were_picked_in(
 
     async def slow_read(session_id, path, name):
         view.session_id = "chat-b"  # the person opened another chat meanwhile
+        return attachment(name)
 
     mock_api_client.upload_attachment_document.side_effect = slow_read
     files = [
@@ -177,6 +177,26 @@ async def test_the_files_go_to_the_chat_they_were_picked_in(
 
     assert mock_api_client.upload_attachment_document.await_args.args[0] == "chat-a"
     assert mock_api_client.upload_attachment.await_args.args[0] == "chat-a"
+
+
+@pytest.mark.asyncio
+async def test_pages_that_were_not_read_are_told(view, mock_api_client, tmp_path):
+    """A scan with unread pages was reported as attached and nothing more (2026-12-31)."""
+    stored = attachment("скан.pdf").model_copy(
+        update={"unread_parts": "страници 2, 5-7"}
+    )
+    mock_api_client.upload_attachment_document = AsyncMock(
+        side_effect=[stored, attachment("цял.pdf")]
+    )
+    files = [picked(tmp_path, n, b"%PDF-1.4 \x00") for n in ("скан.pdf", "цял.pdf")]
+    with patch("views.chat_attachments.show_snackbar") as snackbar:
+        await view.attach_files(files)
+
+    said = [c.args[1] for c in snackbar.call_args_list]
+    assert said == [
+        "Прикачено към разговора: скан.pdf, цял.pdf",
+        "Прикачени, но не са прочетени докрай — скан.pdf (страници 2, 5-7)",
+    ]
 
 
 @pytest.mark.asyncio

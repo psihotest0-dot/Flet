@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import views.chat_reading as reading_module
+from api.models import ChatAttachment
 from tests.test_chat_modes import make_view, seed
 from views.chat_reading import ReadingCancelled
 
@@ -179,7 +180,9 @@ async def test_cancelling_one_document_leaves_the_rest_of_the_choice_too(
     backend = Backend()
 
     async def upload(_session_id, _path, name):
-        return None if name == "a.pdf" else await backend.read(name)
+        if name == "a.pdf":
+            return ChatAttachment(id="d1", name=name)
+        return await backend.read(name)
 
     mock_api_client.upload_attachment_document = MagicMock(side_effect=upload)
     with (

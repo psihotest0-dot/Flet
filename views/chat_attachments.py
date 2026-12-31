@@ -144,6 +144,7 @@ class ChatAttachmentsMixin:
         attached: list[str] = []
         problems: list[str] = []
         cancelled: list[str] = []
+        unread: list[str] = []
         for number, picked in enumerate(files, start=1):
             if not picked.path:
                 continue
@@ -156,13 +157,15 @@ class ChatAttachmentsMixin:
                     # A PDF, a DOCX…: the backend reads its text (P117).
                     if size > MAX_DOCUMENT_BYTES:
                         raise NotAttachable(picked.name, DOCUMENT_TOO_BIG_TEXT)
-                    await self._read_file(
+                    stored = await self._read_file(
                         session_id,
                         f"Чета текста на „{picked.name}“{of_all}…",
                         self._store_document(
                             session_id, Path(picked.path), picked.name
                         ),
                     )
+                    if stored.unread_parts:
+                        unread.append(f"{picked.name} ({stored.unread_parts})")
                 else:
                     if size > MAX_ATTACHMENT_BYTES:
                         raise NotAttachable(picked.name, FILE_TOO_BIG_TEXT)
@@ -203,6 +206,11 @@ class ChatAttachmentsMixin:
                 self.page_ref,
                 "Прикачено към разговора: " + ", ".join(attached),
                 success=True,
+            )
+        if unread:
+            show_snackbar(
+                self.page_ref,
+                "Прикачени, но не са прочетени докрай — " + "; ".join(unread),
             )
         if problems:
             show_snackbar(self.page_ref, "Не са прикачени — " + "; ".join(problems))
