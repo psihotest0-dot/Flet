@@ -473,6 +473,15 @@ class RelationPicture(BaseModel):
     text: str = ""
 
 
+class RelationCloser(BaseModel):
+    """A day that brought the user closer to her: his words she named for it and what
+    they mean to her (Bulgarian). Enough such evenings move the level up."""
+
+    day: date | None = None
+    words: str = ""
+    why: str = ""
+
+
 class Relation(BaseModel):
     """The relationship (the backend's P163, ``GET /relation``): the level and since
     when, the user's switch of the reproaches, her picture of him and her thoughts,
@@ -485,6 +494,7 @@ class Relation(BaseModel):
     reproach: bool = False
     picture: RelationPicture | None = None
     thoughts: list[RelationThought] = []
+    closer: list[RelationCloser] = []
 
 
 class DiaryEntry(BaseModel):

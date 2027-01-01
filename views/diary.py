@@ -7,7 +7,8 @@ concluded about herself. The three newest entries are in her prompt. Here the us
 them all and deletes a wrong one - an entry cannot be written or changed from the app.
 
 Above the entries is the relationship (the backend's P163, ``GET /relation``): the
-level, her picture of him and her own thoughts about him, which the backend writes at
+level, the days that brought him closer to her with her reasons, her picture of him
+and her own thoughts about him, which the backend writes at
 night in English and shows here as they are (the owner's choice, 2026-12-20); the
 switch of her reproaches and the reset of the relationship, after a confirmation.
 """
@@ -68,10 +69,10 @@ def entries_label(count: int) -> str:
 RELATION_TITLE = "Връзката ни"
 ENTRIES_TITLE = "Записи в дневника"
 LEVEL_NAMES = {
-    1: "приятелка",
-    2: "по-близки от приятели",
+    1: "нова приятелка",
+    2: "близка приятелка",
     3: "влюбва се в теб",
-    4: "двойка",
+    4: "интимна приятелка",
 }
 REPROACH_LABEL = "Упреци и негативно мнение"
 REPROACH_ABOUT = (
@@ -83,9 +84,10 @@ REPROACH_ABOUT = (
 RESET_LABEL = "Нулирай връзката"
 RESET_QUESTION = (
     "Да нулирам ли връзката? Изтриват се нивото, прочетените дни, мислите ѝ и "
-    "картината ѝ за теб — започвате отначало, от ниво 1. Превключвателят на упреците "
-    "остава."
+    "картината ѝ за теб — започвате отначало, от ниво 1. Разговора дотук ти го виждаш, "
+    "но тя вече не го чете; спомените остават. Превключвателят на упреците остава."
 )
+CLOSER_TITLE = "Кога те усети по-близък"
 THOUGHTS_TITLE = "Мислите ѝ за теб (на английски)"
 NO_THOUGHTS_TEXT = (
     "Още няма мисли — Лили ги пише нощем, след ден, в който сте си писали."
@@ -97,7 +99,7 @@ THOUGHTS_OFF_TEXT = (
 
 
 def level_line(relation: Relation) -> str:
-    """The line of the level: "Ниво 2 — по-близки от приятели (от 08.12.2026)"."""
+    """The line of the level: "Ниво 2 — близка приятелка (от 08.12.2026)"."""
     line = f"Ниво {relation.level}"
     if name := LEVEL_NAMES.get(relation.level):
         line += f" — {name}"
@@ -196,6 +198,17 @@ class DiaryView(ReadTab):
                 card(
                     muted(f"Картината ѝ за теб{when}"),
                     ft.Text(relation.picture.text, italic=True, selectable=True),
+                )
+            )
+        if relation.closer:
+            controls.append(section(CLOSER_TITLE))
+        for closer in relation.closer:
+            day = f"{closer.day:%d.%m.%Y}" if closer.day else ""
+            controls.append(
+                card(
+                    muted(day),
+                    ft.Text(f"Ти: „{closer.words}“", italic=True, selectable=True),
+                    ft.Text(closer.why, selectable=True),
                 )
             )
         controls.append(section(THOUGHTS_TITLE))

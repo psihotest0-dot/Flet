@@ -20,6 +20,7 @@ from api.models import DiaryEntry, Relation
 from views import diary as diary_module
 from views import ui_utils as ui_utils_module
 from views.diary import (
+    CLOSER_TITLE,
     CORRECTION_LABEL,
     EMPTY_TEXT,
     ENTRIES_TITLE,
@@ -408,6 +409,9 @@ RELATION = {
         {"day": "2026-12-20", "text": "He trusted me with his worry."},
         {"day": "2026-12-19", "text": "I like how he laughs at himself."},
     ],
+    "closer": [
+        {"day": "2026-12-18", "words": "само на теб казвам", "why": "Той ми се довери."}
+    ],
 }
 
 
@@ -465,10 +469,9 @@ async def test_the_relationship_is_read_switched_and_reset_with_the_user(client)
 
 def test_the_line_of_the_level():
     assert (
-        level_line(Relation(**RELATION))
-        == "Ниво 2 — по-близки от приятели (от 08.12.2026)"
+        level_line(Relation(**RELATION)) == "Ниво 2 — близка приятелка (от 08.12.2026)"
     )
-    assert level_line(Relation()) == "Ниво 1 — приятелка"
+    assert level_line(Relation()) == "Ниво 1 — нова приятелка"
 
 
 @pytest.mark.asyncio
@@ -482,10 +485,16 @@ async def test_the_relationship_shows_above_the_entries(mock_page):
 
     texts = texts_of(view.list_column.controls)
     assert texts[0] == RELATION_TITLE
-    assert "Ниво 2 — по-близки от приятели (от 08.12.2026)" in texts
+    assert "Ниво 2 — близка приятелка (от 08.12.2026)" in texts
     assert f"switch:{REPROACH_LABEL}:False" in texts
     assert f"button:{RESET_LABEL}" in texts
     assert "I value his honesty." in texts
+    c = texts.index(CLOSER_TITLE)
+    assert texts[c + 1 : c + 4] == [
+        "18.12.2026",
+        "Ти: „само на теб казвам“",
+        "Той ми се довери.",
+    ], "the day, his words and her reason"
     i = texts.index(THOUGHTS_TITLE)
     assert texts[i + 1 : i + 5] == [
         "20.12.2026",
@@ -511,6 +520,7 @@ async def test_no_thoughts_yet_and_the_thoughts_off(mock_page):
     texts = texts_of(view.list_column.controls)
     assert NO_THOUGHTS_TEXT in texts
     assert THOUGHTS_OFF_TEXT in texts
+    assert CLOSER_TITLE not in texts, "no such day yet"
     assert EMPTY_TEXT in texts, "the empty diary is still said"
 
 

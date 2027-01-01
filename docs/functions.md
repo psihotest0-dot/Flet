@@ -177,6 +177,7 @@ The data the backend sends and takes, as pydantic models (`docs/openapi.yaml`).
 - **`Rule`** — A global rule or a note on how to talk: both are in the system prompt of every session.
 - **`RelationThought`** — One of Lili's private thoughts about the user, of the day it is about. The backend's nightly job writes it in English (the local model's Bulgarian breaks when it speaks of feelings); the app shows it as it is.
 - **`RelationPicture`** — Her picture of the user, made once a week from her thoughts (English).
+- **`RelationCloser`** — A day that brought the user closer to her: his words she named for it and what they mean to her (Bulgarian). Enough such evenings move the level up.
 - **`Relation`** — The relationship (the backend's P163, `GET /relation`): the level and since when, the user's switch of the reproaches, her picture of him and her thoughts, the newest first. `enabled` is false while the backend writes no new thoughts (`RELATION_THOUGHTS_ENABLED`).
 - **`DiaryEntry`** — An entry of Lili's diary (the backend's P112): what she learned about herself.
 - **`Bill`** — A kept bill (the backend's P102): `amount` and the `*_name` fields are as the chat says them; the dates are days (`2026-12-15`) or absent. `unpaid` is a bill the user still pays himself ("платих …" in the chat marks it paid).
@@ -793,7 +794,7 @@ Lili's diary: what she learned about herself from the user's praise and correcti
 - `kind_label(entry)` — The kind of an entry for the screen: a correction, else a praise.
 - `entry_heading(entry)` — The line over an entry: "05.12.2026 14:05 · ✏️ поправка".
 - `entries_label(count)` — How many entries: "1 запис", "5 записа".
-- `level_line(relation)` — The line of the level: "Ниво 2 — по-близки от приятели (от 08.12.2026)".
+- `level_line(relation)` — The line of the level: "Ниво 2 — близка приятелка (от 08.12.2026)".
 - **`DiaryView`** — The tab with the entries of the diary, the newest first (loaded as `ReadTab`).
   - `async fetch()` — The entries, the newest first.
   - `render(data)` — A card for each entry; an empty diary says when it is written in.
